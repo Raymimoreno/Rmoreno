@@ -1,0 +1,223 @@
+<script>
+/**
+ * CONFIGURACIÓN DE FORMULARIOS Y CÁLCULOS
+ * Este archivo lo usan el navegador (vista previa en campo) y el servidor (cálculo que se guarda).
+ * Para agregar un tipo de medición: copiar un bloque de "tipos", cambiar id/hoja/campos/calc
+ * y volver a ejecutar setup() (agrega la hoja nueva sin tocar las existentes).
+ *
+ * Tipos de campo: text | number | select | textarea | date | datetime
+ * calc(v) debe devolver { salidas: {...}, cumple: 'SI'|'NO'|'PENDIENTE'|'N/A', detalle: '...' }
+ */
+var APP_CONFIG = (function () {
+  function num(x) { return (x === '' || x === null || x === undefined || isNaN(Number(x))) ? null : Number(x); }
+  function r(x, d) { if (x === null || !isFinite(x)) return null; var k = Math.pow(10, d || 0); return Math.round(x * k) / k; }
+
+  return {
+    version: '1.0.0',
+
+    comunes: [
+      { id: 'cliente', label: 'Cliente / Empresa', type: 'text', required: true, list: 'clientes' },
+      { id: 'establecimiento', label: 'Establecimiento / Planta', type: 'text', required: true, list: 'establecimientos' },
+      { id: 'sector', label: 'Sector / Área', type: 'text', required: true },
+      { id: 'punto', label: 'Punto de muestreo / Puesto ID', type: 'text' },
+      { id: 'fecha_medicion', label: 'Fecha y hora de medición', type: 'datetime', required: true },
+      { id: 'instrumento', label: 'Instrumento', type: 'text', required: true, list: 'instrumentos' },
+      { id: 'n_serie', label: 'N° de serie', type: 'text', required: true },
+      { id: 'fecha_calibracion', label: 'Fecha de calibración', type: 'date', required: true },
+      { id: 'condiciones', label: 'Condiciones de medición', type: 'textarea', help: 'Proceso normal/anormal, turno, clima, máquinas operando, etc.' },
+      { id: 'observaciones', label: 'Observaciones', type: 'textarea' }
+    ],
+
+    tipos: {
+      ruido: {
+        nombre: 'Ruido laboral', hoja: 'Ruido', norma: 'Res. SRT 85/12 – Res. MTEySS 295/03',
+        campos: [
+          { id: 'puesto', label: 'Puesto / Tarea', type: 'text', required: true },
+          { id: 'tipo_ruido', label: 'Tipo de ruido', type: 'select', options: ['Continuo', 'Intermitente', 'Impulsivo / de impacto'], required: true },
+          { id: 'laeq', label: 'NSCE / LAeq', unit: 'dBA', type: 'number', required: true, min: 30, max: 140 },
+          { id: 'lcpico', label: 'Nivel pico', unit: 'dBC', type: 'number', min: 50, max: 170 },
+          { id: 'te', label: 'Tiempo de exposición en la jornada', unit: 'h', type: 'number', required: true, min: 0, max: 24 },
+          { id: 'tm', label: 'Tiempo de integración de la medición', unit: 'min', type: 'number', min: 0 }
+        ],
+        salidas: [{ id: 't_perm', label: 'Tiempo permitido', unit: 'h' }, { id: 'dosis', label: 'Dosis', unit: '%' }],
+        calc: function (v) {
+          var L = num(v.laeq), te = num(v.te), pk = num(v.lcpico);
+          if (L === null || te === null) return { salidas: {}, cumple: 'PENDIENTE', detalle: 'Faltan LAeq o tiempo de exposición' };
+          var tp = 8 / Math.pow(2, (L - 85) / 3);          // criterio 85 dBA – 8 h, tasa de intercambio 3 dB
+          var dosis = te / tp * 100;
+          var okD = dosis <= 100, okP = (pk === null || pk <= 140);
+          var det = 'Dosis ' + r(dosis, 1) + '% (límite 100%)';
+          if (pk !== null) det += '; pico ' + pk + ' dBC (límite 140 dBC)';
+          if (L >= 80 && okD) det += '. LAeq ≥ 80 dBA: considerar programa de conservación auditiva';
+          return { salidas: { t_perm: r(tp, 2), dosis: r(dosis, 1) }, cumple: (okD && okP) ? 'SI' : 'NO', detalle: det };
+        }
+      },
+
+      iluminacion: {
+        nombre: 'Iluminación', hoja: 'Iluminacion', norma: 'Res. SRT 84/12 – Dec. 351/79 Anexo IV',
+        campos: [
+          { id: 'puesto', label: 'Puesto / Tarea visual', type: 'text', required: true },
+          { id: 'tipo_ilum', label: 'Tipo de iluminación', type: 'select', options: ['Natural', 'Artificial', 'Mixta'], required: true },
+          { id: 'fuente', label: 'Tipo de fuente', type: 'text', help: 'LED, fluorescente, sodio, etc.' },
+          { id: 'n_puntos', label: 'Cantidad de puntos medidos', type: 'number', min: 1 },
+          { id: 'e_media', label: 'Iluminancia media', unit: 'lux', type: 'number', required: true, min: 0 },
+          { id: 'e_min', label: 'Iluminancia mínima', unit: 'lux', type: 'number', min: 0 },
+          { id: 'e_req', label: 'Iluminancia requerida (Tabla 2 Anexo IV)', unit: 'lux', type: 'number', required: true, min: 0 }
+        ],
+        salidas: [{ id: 'uniformidad', label: 'Uniformidad Emin/Emed' }],
+        calc: function (v) {
+          var em = num(v.e_media), emin = num(v.e_min), req = num(v.e_req);
+          if (em === null || req === null) return { salidas: {}, cumple: 'PENDIENTE', detalle: 'Faltan valores' };
+          var u = (emin !== null && em > 0) ? emin / em : null;
+          var okE = em >= req, okU = (emin === null) || emin >= em / 2;
+          var det = 'Emed ' + em + ' lx vs requerido ' + req + ' lx';
+          if (u !== null) det += '; uniformidad ' + r(u, 2) + (okU ? ' (Emin ≥ Emed/2)' : ' (NO cumple Emin ≥ Emed/2)');
+          return { salidas: { uniformidad: r(u, 2) }, cumple: (okE && okU) ? 'SI' : 'NO', detalle: det };
+        }
+      },
+
+      carga_termica: {
+        nombre: 'Carga térmica', hoja: 'CargaTermica', norma: 'Res. MTEySS 295/03 Anexo III',
+        campos: [
+          { id: 'puesto', label: 'Puesto / Tarea', type: 'text', required: true },
+          { id: 'ambiente', label: 'Ambiente', type: 'select', options: ['Interior / exterior sin carga solar', 'Exterior con carga solar'], required: true },
+          { id: 'tbh', label: 'Temp. bulbo húmedo natural (TBH)', unit: '°C', type: 'number', required: true },
+          { id: 'tg', label: 'Temp. de globo (TG)', unit: '°C', type: 'number', required: true },
+          { id: 'tbs', label: 'Temp. bulbo seco (TBS)', unit: '°C', type: 'number' },
+          { id: 'tipo_trabajo', label: 'Carga metabólica', type: 'select', options: ['Liviano', 'Moderado', 'Pesado', 'Muy pesado'], required: true },
+          { id: 'regimen', label: 'Régimen trabajo / descanso', type: 'select', options: ['75–100% trabajo', '50–75% trabajo', '25–50% trabajo', '0–25% trabajo'], required: true },
+          { id: 'aclimatado', label: 'Trabajador aclimatado', type: 'select', options: ['SI', 'NO'], required: true },
+          { id: 'corr_ropa', label: 'Corrección por vestimenta', unit: '°C', type: 'number', help: '0 para ropa de trabajo común' },
+          { id: 'vl_tgbh', label: 'Valor límite TGBH aplicable', unit: '°C', type: 'number', required: true, help: 'Tomarlo de la tabla de la Res. 295/03 según carga metabólica, régimen y aclimatación' }
+        ],
+        salidas: [{ id: 'tgbh', label: 'TGBH', unit: '°C' }, { id: 'tgbh_ef', label: 'TGBH efectivo', unit: '°C' }],
+        calc: function (v) {
+          var tbh = num(v.tbh), tg = num(v.tg), tbs = num(v.tbs), corr = num(v.corr_ropa) || 0, vl = num(v.vl_tgbh);
+          if (tbh === null || tg === null) return { salidas: {}, cumple: 'PENDIENTE', detalle: 'Faltan TBH o TG' };
+          var solar = String(v.ambiente || '').indexOf('con carga solar') >= 0;
+          if (solar && tbs === null) return { salidas: {}, cumple: 'PENDIENTE', detalle: 'Con carga solar se requiere TBS' };
+          var t = solar ? 0.7 * tbh + 0.2 * tg + 0.1 * tbs : 0.7 * tbh + 0.3 * tg;
+          var ef = t + corr;
+          if (vl === null) return { salidas: { tgbh: r(t, 1), tgbh_ef: r(ef, 1) }, cumple: 'PENDIENTE', detalle: 'Falta valor límite' };
+          return { salidas: { tgbh: r(t, 1), tgbh_ef: r(ef, 1) }, cumple: ef <= vl ? 'SI' : 'NO', detalle: 'TGBH ef. ' + r(ef, 1) + ' °C vs límite ' + vl + ' °C' };
+        }
+      },
+
+      contaminantes: {
+        nombre: 'Contaminantes químicos / Material particulado', hoja: 'Contaminantes', norma: 'Res. MTEySS 295/03 Anexo IV (CMP)',
+        campos: [
+          { id: 'agente', label: 'Agente / Contaminante', type: 'text', required: true },
+          { id: 'cas', label: 'N° CAS', type: 'text' },
+          { id: 'tipo_muestreo', label: 'Tipo de muestreo', type: 'select', options: ['Personal', 'Ambiental (área)'], required: true },
+          { id: 'metodo', label: 'Método (NIOSH / OSHA / otro)', type: 'text' },
+          { id: 'soporte', label: 'Soporte de captación', type: 'text', help: 'Filtro PVC, tubo carbón activado, etc.' },
+          { id: 'id_muestra', label: 'ID de muestra / cadena de custodia', type: 'text', required: true },
+          { id: 'caudal', label: 'Caudal', unit: 'L/min', type: 'number', required: true, min: 0 },
+          { id: 't_muestreo', label: 'Tiempo de muestreo', unit: 'min', type: 'number', required: true, min: 0 },
+          { id: 'conc', label: 'Concentración (resultado laboratorio)', unit: 'mg/m³', type: 'number', min: 0, help: 'Dejar vacío si está pendiente de laboratorio' },
+          { id: 'cmp', label: 'CMP', unit: 'mg/m³', type: 'number', min: 0 },
+          { id: 'cmp_cpt', label: 'CMP-CPT', unit: 'mg/m³', type: 'number', min: 0 }
+        ],
+        salidas: [{ id: 'volumen', label: 'Volumen muestreado', unit: 'L' }],
+        calc: function (v) {
+          var q = num(v.caudal), t = num(v.t_muestreo), c = num(v.conc), cmp = num(v.cmp);
+          var vol = (q !== null && t !== null) ? r(q * t, 1) : null;
+          if (c === null || cmp === null) return { salidas: { volumen: vol }, cumple: 'PENDIENTE', detalle: 'Pendiente resultado de laboratorio o CMP' };
+          return { salidas: { volumen: vol }, cumple: c <= cmp ? 'SI' : 'NO', detalle: 'C = ' + c + ' mg/m³ vs CMP ' + cmp + ' mg/m³ (' + r(c / cmp * 100, 0) + '%)' };
+        }
+      },
+
+      efluentes: {
+        nombre: 'Efluentes líquidos', hoja: 'Efluentes', norma: 'Según autoridad de aplicación / jurisdicción',
+        campos: [
+          { id: 'punto_vuelco', label: 'Punto de vuelco / cámara', type: 'text', required: true },
+          { id: 'receptor', label: 'Cuerpo receptor', type: 'select', options: ['Colectora cloacal', 'Conducto pluvial', 'Cuerpo de agua superficial', 'Absorción en suelo', 'Mar'], required: true },
+          { id: 'tipo_muestra', label: 'Tipo de muestra', type: 'select', options: ['Puntual', 'Compuesta'], required: true },
+          { id: 'id_muestra', label: 'ID de muestra / cadena de custodia', type: 'text', required: true },
+          { id: 'caudal', label: 'Caudal', unit: 'm³/h', type: 'number', min: 0 },
+          { id: 'ph', label: 'pH', type: 'number', min: 0, max: 14 },
+          { id: 'temp', label: 'Temperatura', unit: '°C', type: 'number' },
+          { id: 'cond', label: 'Conductividad', unit: 'µS/cm', type: 'number', min: 0 },
+          { id: 'od', label: 'Oxígeno disuelto', unit: 'mg/L', type: 'number', min: 0 },
+          { id: 'ss10', label: 'Sólidos sedimentables 10 min', unit: 'mL/L', type: 'number', min: 0 },
+          { id: 'ss2h', label: 'Sólidos sedimentables 2 h', unit: 'mL/L', type: 'number', min: 0 },
+          { id: 'ph_min', label: 'Límite pH mínimo', type: 'number' },
+          { id: 'ph_max', label: 'Límite pH máximo', type: 'number' },
+          { id: 'temp_max', label: 'Límite temperatura', unit: '°C', type: 'number' }
+        ],
+        salidas: [],
+        calc: function (v) {
+          var ph = num(v.ph), t = num(v.temp), pmin = num(v.ph_min), pmax = num(v.ph_max), tmax = num(v.temp_max);
+          var fallas = [], evaluado = false;
+          if (ph !== null && (pmin !== null || pmax !== null)) { evaluado = true; if ((pmin !== null && ph < pmin) || (pmax !== null && ph > pmax)) fallas.push('pH ' + ph + ' fuera de rango'); }
+          if (t !== null && tmax !== null) { evaluado = true; if (t > tmax) fallas.push('T ' + t + ' °C > ' + tmax + ' °C'); }
+          if (!evaluado) return { salidas: {}, cumple: 'PENDIENTE', detalle: 'Parámetros de campo sin límite cargado; resto pendiente de laboratorio' };
+          return { salidas: {}, cumple: fallas.length ? 'NO' : 'SI', detalle: fallas.length ? fallas.join('; ') : 'Parámetros de campo dentro de límites (resto pendiente de laboratorio)' };
+        }
+      },
+
+      aire: {
+        nombre: 'Emisiones gaseosas / Calidad de aire', hoja: 'Aire', norma: 'Según jurisdicción',
+        campos: [
+          { id: 'tipo', label: 'Tipo de medición', type: 'select', options: ['Emisión – fuente fija (chimenea)', 'Calidad de aire (inmisión)'], required: true },
+          { id: 'fuente', label: 'Fuente / Conducto / Estación', type: 'text', required: true },
+          { id: 'parametro', label: 'Parámetro', type: 'text', required: true, help: 'CO, NOx, SO2, MP10, MP2.5, COV, etc.' },
+          { id: 'valor', label: 'Valor medido', type: 'number', required: true },
+          { id: 'unidad', label: 'Unidad', type: 'select', options: ['mg/Nm³', 'µg/m³', 'ppm', 'ppb', '%'], required: true },
+          { id: 'o2_ref', label: 'O₂ de referencia', unit: '%', type: 'number' },
+          { id: 'periodo', label: 'Período de promediado', type: 'text', help: '1 h, 8 h, 24 h, etc.' },
+          { id: 'limite', label: 'Valor límite / guía', type: 'number' },
+          { id: 'ref_norma', label: 'Norma de referencia', type: 'text' }
+        ],
+        salidas: [],
+        calc: function (v) {
+          var x = num(v.valor), lim = num(v.limite);
+          if (x === null || lim === null) return { salidas: {}, cumple: 'PENDIENTE', detalle: 'Falta valor o límite' };
+          return { salidas: {}, cumple: x <= lim ? 'SI' : 'NO', detalle: v.parametro + ' ' + x + ' ' + (v.unidad || '') + ' vs límite ' + lim };
+        }
+      },
+
+      puesta_tierra: {
+        nombre: 'Puesta a tierra', hoja: 'PuestaTierra', norma: 'Res. SRT 900/15 – AEA 90364',
+        campos: [
+          { id: 'tablero', label: 'Tablero / Equipo / Jabalina', type: 'text', required: true },
+          { id: 'esquema', label: 'Esquema de conexión a tierra', type: 'select', options: ['TT', 'TN-S', 'TN-C-S', 'IT', 'Otro'], required: true },
+          { id: 'metodo', label: 'Método de medición', type: 'select', options: ['Caída de potencial (3 picas)', 'Pinza (lazo)', 'Otro'], required: true },
+          { id: 'suelo', label: 'Condición del terreno', type: 'select', options: ['Seco', 'Húmedo'] },
+          { id: 'resistencia', label: 'Resistencia de puesta a tierra', unit: 'Ω', type: 'number', required: true, min: 0 },
+          { id: 'limite', label: 'Valor máximo admisible', unit: 'Ω', type: 'number', required: true, min: 0, help: 'Definirlo según esquema y protección (AEA 90364)' },
+          { id: 'continuidad', label: 'Continuidad de las masas verificada', type: 'select', options: ['SI', 'NO'], required: true },
+          { id: 'diferencial', label: 'Protección diferencial', type: 'select', options: ['Funciona', 'No funciona', 'No posee'], required: true }
+        ],
+        salidas: [],
+        calc: function (v) {
+          var R = num(v.resistencia), lim = num(v.limite);
+          if (R === null || lim === null) return { salidas: {}, cumple: 'PENDIENTE', detalle: 'Faltan valores' };
+          var f = [];
+          if (R > lim) f.push('R = ' + R + ' Ω > ' + lim + ' Ω');
+          if (v.continuidad === 'NO') f.push('Sin continuidad de masas');
+          if (v.diferencial && v.diferencial !== 'Funciona') f.push('Diferencial: ' + v.diferencial);
+          return { salidas: {}, cumple: f.length ? 'NO' : 'SI', detalle: f.length ? f.join('; ') : 'R = ' + R + ' Ω ≤ ' + lim + ' Ω, continuidad y diferencial OK' };
+        }
+      },
+
+      otra: {
+        nombre: 'Otra medición', hoja: 'Otras', norma: '',
+        campos: [
+          { id: 'descripcion', label: 'Qué se midió', type: 'text', required: true },
+          { id: 'valor', label: 'Valor', type: 'number' },
+          { id: 'unidad', label: 'Unidad', type: 'text' },
+          { id: 'limite', label: 'Valor límite', type: 'number' },
+          { id: 'ref_norma', label: 'Norma de referencia', type: 'text' }
+        ],
+        salidas: [],
+        calc: function (v) {
+          var x = num(v.valor), lim = num(v.limite);
+          if (x === null || lim === null) return { salidas: {}, cumple: 'N/A', detalle: '' };
+          return { salidas: {}, cumple: x <= lim ? 'SI' : 'NO', detalle: x + ' ' + (v.unidad || '') + ' vs límite ' + lim };
+        }
+      }
+    }
+  };
+})();
+</script>

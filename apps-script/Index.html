@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<base target="_top">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --verde:#2e6b3f; --verde2:#e8f0e8; --rojo:#b3261e; --amar:#a36a00; --gris:#5f6368; --borde:#d0d7d2; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background:#f6f8f6; color:#1d241f; font-size:16px; }
+  header { background:var(--verde); color:#fff; padding:12px 16px; display:flex; align-items:center; gap:12px; position:sticky; top:0; z-index:5; }
+  header h1 { font-size:17px; margin:0; flex:1; }
+  header button { background:transparent; color:#fff; border:1px solid rgba(255,255,255,.5); }
+  #net { padding:6px 16px; font-size:14px; display:none; }
+  #net.off { display:block; background:#fff3cd; color:#6b4e00; }
+  main { max-width:760px; margin:0 auto; padding:16px; }
+  .card { background:#fff; border:1px solid var(--borde); border-radius:10px; padding:16px; margin-bottom:14px; }
+  h2 { font-size:18px; margin:0 0 12px; }
+  h3 { font-size:15px; margin:18px 0 8px; color:var(--verde); text-transform:uppercase; letter-spacing:.03em; }
+  label { display:block; font-size:14px; font-weight:600; margin:12px 0 4px; }
+  label .req { color:var(--rojo); }
+  .help { font-size:12px; color:var(--gris); margin-top:3px; }
+  input, select, textarea { width:100%; padding:11px 10px; font-size:16px; border:1px solid var(--borde); border-radius:8px; background:#fff; font-family:inherit; }
+  textarea { min-height:70px; }
+  input:focus, select:focus, textarea:focus { outline:2px solid var(--verde); border-color:var(--verde); }
+  .invalid { border-color:var(--rojo); background:#fff6f5; }
+  button { font-size:16px; padding:11px 16px; border-radius:8px; border:1px solid var(--borde); background:#fff; cursor:pointer; font-family:inherit; }
+  button.pri { background:var(--verde); color:#fff; border-color:var(--verde); font-weight:600; }
+  button:disabled { opacity:.6; }
+  .row { display:flex; gap:10px; flex-wrap:wrap; }
+  .row > * { flex:1 1 140px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(160px,1fr)); gap:10px; }
+  .tipo { text-align:left; padding:14px; min-height:84px; }
+  .tipo b { display:block; font-size:15px; } .tipo small { color:var(--gris); font-size:12px; }
+  .badge { display:inline-block; padding:3px 9px; border-radius:20px; font-size:13px; font-weight:700; }
+  .SI { background:#dff1e3; color:#1d5e2c; } .NO { background:#fde2e0; color:var(--rojo); }
+  .PENDIENTE, .N\/A { background:#fff1cc; color:var(--amar); }
+  #preview { position:sticky; bottom:0; background:#fff; border-top:2px solid var(--verde); padding:10px 16px; margin:0 -16px -16px; font-size:14px; }
+  .warn { background:#fff3cd; color:#6b4e00; padding:8px 10px; border-radius:6px; font-size:13px; margin-top:6px; }
+  .err { background:#fde2e0; color:var(--rojo); padding:10px; border-radius:8px; margin-bottom:10px; }
+  .okmsg { background:#dff1e3; color:#1d5e2c; padding:10px; border-radius:8px; margin-bottom:10px; }
+  .item { border-bottom:1px solid #eee; padding:10px 0; font-size:14px; }
+  .item:last-child { border-bottom:0; }
+  .muted { color:var(--gris); font-size:13px; }
+  .thumbs { display:flex; gap:8px; flex-wrap:wrap; margin-top:8px; }
+  .thumbs div { position:relative; } .thumbs img { width:84px; height:84px; object-fit:cover; border-radius:6px; }
+  .thumbs button { position:absolute; top:2px; right:2px; padding:0 7px; font-size:14px; }
+  table { width:100%; border-collapse:collapse; font-size:14px; } td, th { padding:6px 4px; border-bottom:1px solid #eee; text-align:left; }
+  .pin { font-size:28px; letter-spacing:4px; font-weight:700; color:var(--verde); }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">Mediciones de campo</h1>
+  <button id="btnHome" hidden onclick="go('home')">Inicio</button>
+</header>
+<div id="net"></div>
+<main id="app"><div class="card">Cargando…</div></main>
+
+<?!= include('Config'); ?>
+
+<script>
+'use strict';
+var C = APP_CONFIG;
+var S = { token: localStorage.getItem('mc_token') || '', user: null, boot: null, fotos: [], geo: null };
+
+/* ---------- utilidades ---------- */
+function $(id) { return document.getElementById(id); }
+function esc(s) { return String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function uuid() {
+  if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+  var b = crypto.getRandomValues(new Uint8Array(16)); b[6] = (b[6] & 15) | 64; b[8] = (b[8] & 63) | 128;
+  var h = Array.prototype.map.call(b, function (x) { return ('0' + x.toString(16)).slice(-2); }).join('');
+  return h.slice(0, 8) + '-' + h.slice(8, 12) + '-' + h.slice(12, 16) + '-' + h.slice(16, 20) + '-' + h.slice(20);
+}
+function nowLocal() { var d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); }
+function api(action, payload) {
+  return new Promise(function (res, rej) {
+    google.script.run
+      .withSuccessHandler(function (r) { if (r && r.ok) res(r.data); else { var e = new Error(r ? r.error : 'Sin respuesta'); e.code = r ? r.code : 'ERROR'; rej(e); } })
+      .withFailureHandler(function (e) { var x = new Error('Sin conexión con el servidor'); x.code = 'NET'; x.cause = e; rej(x); })
+      .api(S.token, action, payload || {});
+  });
+}
+function authFail(e) {
+  if (e.code === 'AUTH') { S.token = ''; localStorage.removeItem('mc_token'); go('login', e.message); return true; }
+  return false;
+}
+
+/* ---------- cola offline (IndexedDB) ---------- */
+var DB = null;
+function db() {
+  if (DB) return Promise.resolve(DB);
+  return new Promise(function (res, rej) {
+    var rq = indexedDB.open('mediciones_campo', 1);
+    rq.onupgradeneeded = function () { rq.result.createObjectStore('cola', { keyPath: 'id' }); };
+    rq.onsuccess = function () { DB = rq.result; res(DB); };
+    rq.onerror = function () { rej(rq.error); };
+  });
+}
+function qOp(mode, fn) {
+  return db().then(function (d) {
+    return new Promise(function (res, rej) {
+      var tx = d.transaction('cola', mode), st = tx.objectStore('cola'), out;
+      var r = fn(st); if (r) r.onsuccess = function () { out = r.result; };
+      tx.oncomplete = function () { res(out); }; tx.onerror = function () { rej(tx.error); };
+    });
+  });
+}
+function qPut(rec) { return qOp('readwrite', function (st) { return st.put(rec); }); }
+function qAll() { return qOp('readonly', function (st) { return st.getAll(); }); }
+function qDel(id) { return qOp('readwrite', function (st) { return st.delete(id); }); }
+
+var syncing = false;
+function sync() {
+  if (syncing || !S.token) return Promise.resolve();
+  syncing = true;
+  var enviados = 0;
+  return qAll().then(function (items) {
+    items.sort(function (a, b) { return a.creado < b.creado ? -1 : 1; });
+    return items.reduce(function (p, it) {
+      return p.then(function (stop) {
+        if (stop) return true;
+        return api('submit', it).then(function () { enviados++; return qDel(it.id); })
+          .catch(function (e) {
+            if (e.code === 'VALIDATION') { it.error = e.message; return qPut(it); }   // queda marcado para revisión
+            if (authFail(e)) return true;
+            return true;                                                              // sin red: frenar y reintentar luego
+          });
+      });
+    }, Promise.resolve(false));
+  }).finally(function () { syncing = false; refreshPending(); if (enviados) toast(enviados + ' medición(es) sincronizada(s)'); });
+}
+function refreshPending() {
+  qAll().then(function (it) {
+    var el = $('pend'); if (!el) return;
+    var conErr = it.filter(function (x) { return x.error; }).length;
+    el.innerHTML = it.length
+      ? '<b>' + it.length + '</b> medición(es) pendientes de enviar' + (conErr ? ' · <span style="color:var(--rojo)">' + conErr + ' con error</span>' : '') +
+        ' <button onclick="sync()">Sincronizar ahora</button>'
+      : '<span class="muted">Todo sincronizado ✓</span>';
+  });
+}
+function toast(msg) { var n = $('net'); n.textContent = msg; n.className = 'off'; n.style.background = '#dff1e3'; n.style.color = '#1d5e2c'; setTimeout(updateNet, 3500); }
+function updateNet() {
+  var n = $('net'); n.style.background = ''; n.style.color = '';
+  if (navigator.onLine) { n.className = ''; n.textContent = ''; }
+  else { n.className = 'off'; n.textContent = 'Sin conexión: lo que cargues se guarda en el equipo y se envía al volver la señal. No cierres esta pestaña.'; }
+}
+window.addEventListener('online', function () { updateNet(); sync(); });
+window.addEventListener('offline', updateNet);
+setInterval(function () { if (navigator.onLine) sync(); }, 60000);
+
+/* ---------- navegación ---------- */
+function go(view, arg) {
+  $('btnHome').hidden = (view === 'login' || view === 'home');
+  window.scrollTo(0, 0);
+  ({ login: vLogin, home: vHome, form: vForm, list: vList, admin: vAdmin, pin: vPin })[view](arg);
+}
+
+/* ---------- login ---------- */
+function vLogin(msg) {
+  $('app').innerHTML =
+    '<div class="card"><h2>Ingresar</h2>' + (msg ? '<div class="err">' + esc(msg) + '</div>' : '') +
+    '<label>Usuario</label><input id="lu" autocomplete="username" autocapitalize="none" value="' + esc(localStorage.getItem('mc_user') || '') + '">' +
+    '<label>PIN</label><input id="lp" type="password" inputmode="numeric" autocomplete="current-password">' +
+    '<div style="margin-top:16px"><button class="pri" id="lb" onclick="doLogin()">Ingresar</button></div></div>';
+  $('lp').addEventListener('keydown', function (e) { if (e.key === 'Enter') doLogin(); });
+}
+function doLogin() {
+  var u = $('lu').value.trim(), p = $('lp').value.trim();
+  $('lb').disabled = true;
+  api('login', { usuario: u, pin: p }).then(function (r) {
+    S.token = r.token; localStorage.setItem('mc_token', r.token); localStorage.setItem('mc_user', u);
+    return start();
+  }).catch(function (e) { vLogin(e.message); });
+}
+function logout() { api('logout').catch(function () {}); S.token = ''; localStorage.removeItem('mc_token'); go('login'); }
+
+function start() {
+  return api('bootstrap').then(function (b) {
+    S.boot = b; S.user = b.user;
+    localStorage.setItem('mc_boot', JSON.stringify(b));       // catálogos disponibles sin señal
+    go('home'); sync();
+  }).catch(function (e) {
+    if (authFail(e)) return;
+    var cached = localStorage.getItem('mc_boot');
+    if (e.code === 'NET' && cached) { S.boot = JSON.parse(cached); S.user = S.boot.user; go('home'); }
+    else go('login', e.message);
+  });
+}
+
+/* ---------- inicio ---------- */
+function vHome() {
+  var u = S.user, puedeCargar = u.rol !== 'lector';
+  var tipos = Object.keys(C.tipos).map(function (k) {
+    var t = C.tipos[k];
+    return '<button class="tipo" onclick="go(\'form\',\'' + k + '\')"><b>' + esc(t.nombre) + '</b><small>' + esc(t.norma) + '</small></button>';
+  }).join('');
+  $('app').innerHTML =
+    '<div class="card"><div class="row" style="align-items:center"><div><b>' + esc(u.nombre) + '</b><div class="muted">' + esc(u.u) + ' · ' + esc(u.rol) + '</div></div>' +
+    '<div style="text-align:right"><button onclick="go(\'pin\')">Cambiar PIN</button> <button onclick="logout()">Salir</button></div></div>' +
+    '<div id="pend" style="margin-top:10px"></div></div>' +
+    (puedeCargar ? '<div class="card"><h2>Nueva medición</h2><div class="grid">' + tipos + '</div></div>' : '') +
+    '<div class="card"><div class="row"><button onclick="go(\'list\')">Ver registros</button>' +
+    (u.rol === 'admin' ? '<button onclick="go(\'admin\')">Usuarios</button>' + (S.boot.sheetUrl ? '<button onclick="window.open(\'' + esc(S.boot.sheetUrl) + '\')">Abrir planilla</button>' : '') : '') +
+    '</div></div>';
+  refreshPending();
+}
+
+/* ---------- formulario ---------- */
+function fieldHtml(f, scope) {
+  var id = scope + '_' + f.id, req = f.required ? ' <span class="req">*</span>' : '';
+  var lbl = '<label for="' + id + '">' + esc(f.label) + (f.unit ? ' (' + esc(f.unit) + ')' : '') + req + '</label>';
+  var a = ' id="' + id + '" data-f="' + f.id + '" data-s="' + scope + '"';
+  var input;
+  if (f.type === 'select') input = '<select' + a + '><option value="">— Seleccionar —</option>' + f.options.map(function (o) { return '<option>' + esc(o) + '</option>'; }).join('') + '</select>';
+  else if (f.type === 'textarea') input = '<textarea' + a + '></textarea>';
+  else if (f.type === 'number') input = '<input' + a + ' type="number" step="any" inputmode="decimal"' + (f.min !== undefined ? ' min="' + f.min + '"' : '') + (f.max !== undefined ? ' max="' + f.max + '"' : '') + '>';
+  else if (f.type === 'date') input = '<input' + a + ' type="date">';
+  else if (f.type === 'datetime') input = '<input' + a + ' type="datetime-local" value="' + nowLocal() + '">';
+  else input = '<input' + a + ' type="text"' + (f.list ? ' list="dl_' + f.list + '" autocomplete="off"' : '') + '>';
+  return lbl + input + (f.help ? '<div class="help">' + esc(f.help) + '</div>' : '') + (f.id === 'instrumento' ? '<div id="calwarn"></div>' : '');
+}
+function uniq(a) { return a.filter(function (x, i) { return x && a.indexOf(x) === i; }); }
+function datalists() {
+  var b = S.boot || { clientes: [], instrumentos: [] };
+  function dl(id, arr) { return '<datalist id="dl_' + id + '">' + arr.map(function (x) { return '<option value="' + esc(x) + '">'; }).join('') + '</datalist>'; }
+  return dl('clientes', uniq(b.clientes.map(function (c) { return c.cliente; }))) +
+         dl('establecimientos', uniq(b.clientes.map(function (c) { return c.establecimiento; }))) +
+         dl('instrumentos', b.instrumentos.map(function (i) { return i.nombre + ' – ' + i.serie; }));
+}
+
+function vForm(tipo) {
+  var t = C.tipos[tipo];
+  S.fotos = []; S.geo = null; S.tipo = tipo;
+  var last = JSON.parse(localStorage.getItem('mc_last') || '{}');   // recuerda cliente/establecimiento/instrumento
+  $('app').innerHTML =
+    '<div class="card"><h2>' + esc(t.nombre) + '</h2><div class="muted">' + esc(t.norma) + '</div>' + datalists() +
+    '<h3>Datos generales</h3>' + C.comunes.map(function (f) { return fieldHtml(f, 'c'); }).join('') +
+    '<label>Ubicación GPS</label><div class="row"><input id="g_lat" placeholder="Latitud" inputmode="decimal"><input id="g_lng" placeholder="Longitud" inputmode="decimal"><button onclick="getGeo()">📍 Capturar</button></div><div class="help" id="g_msg"></div>' +
+    '<h3>Medición</h3>' + t.campos.map(function (f) { return fieldHtml(f, 'm'); }).join('') +
+    '<h3>Fotos (máx. 4)</h3><input type="file" id="fotoIn" accept="image/*" capture="environment" multiple><div class="thumbs" id="thumbs"></div>' +
+    '<div id="formErr" style="margin-top:14px"></div>' +
+    '<div class="row" style="margin-top:6px"><button class="pri" id="btnSave" onclick="save()">Guardar medición</button><button onclick="go(\'home\')">Cancelar</button></div>' +
+    '<div id="preview"></div></div>';
+  ['cliente', 'establecimiento', 'instrumento', 'n_serie', 'fecha_calibracion', 'sector'].forEach(function (k) { if (last[k] && $('c_' + k)) $('c_' + k).value = last[k]; });
+  $('app').addEventListener('input', onInput);
+  $('app').addEventListener('change', onInput);
+  $('fotoIn').addEventListener('change', addFotos);
+  checkCal(); preview();
+}
+function onInput(e) { if (e.target.id === 'c_instrumento') fillInstr(); if (e.target.classList) e.target.classList.remove('invalid'); checkCal(); preview(); }
+
+function fillInstr() {
+  var v = $('c_instrumento').value;
+  var ins = (S.boot.instrumentos || []).filter(function (i) { return (i.nombre + ' – ' + i.serie) === v; })[0];
+  if (ins) { $('c_n_serie').value = ins.serie; $('c_fecha_calibracion').value = ins.calibracion; $('c_instrumento').value = ins.nombre; $('c_instrumento').dataset.vence = ins.vence; }
+}
+function checkCal() {
+  var el = $('calwarn'); if (!el) return;
+  var serie = $('c_n_serie').value, fm = ($('c_fecha_medicion').value || '').slice(0, 10);
+  var ins = (S.boot.instrumentos || []).filter(function (i) { return i.serie && i.serie === serie; })[0];
+  el.innerHTML = (ins && ins.vence && fm && ins.vence < fm) ? '<div class="warn">⚠ Calibración vencida el ' + esc(ins.vence) + '. La medición puede no ser válida legalmente.</div>' : '';
+}
+function collect(scope, fields) {
+  var o = {}; fields.forEach(function (f) { o[f.id] = ($(scope + '_' + f.id).value || '').trim(); }); return o;
+}
+function preview() {
+  var t = C.tipos[S.tipo]; if (!t) return;
+  var v = Object.assign(collect('c', C.comunes), collect('m', t.campos));
+  var r; try { r = t.calc(v); } catch (e) { r = { cumple: 'PENDIENTE', detalle: '' }; }
+  var sal = (t.salidas || []).map(function (s) { var x = r.salidas && r.salidas[s.id]; return (x !== null && x !== undefined) ? esc(s.label) + ': <b>' + esc(x) + (s.unit ? ' ' + esc(s.unit) : '') + '</b>' : ''; }).filter(Boolean).join(' · ');
+  $('preview').innerHTML = 'Evaluación preliminar: <span class="badge ' + esc(r.cumple) + '">' + esc(r.cumple) + '</span> ' + (sal ? '<div>' + sal + '</div>' : '') + '<div class="muted">' + esc(r.detalle) + '</div>';
+}
+function getGeo() {
+  if (!navigator.geolocation) { $('g_msg').textContent = 'El navegador no permite GPS; cargá las coordenadas a mano.'; return; }
+  $('g_msg').textContent = 'Buscando ubicación…';
+  navigator.geolocation.getCurrentPosition(function (p) {
+    S.geo = { lat: p.coords.latitude, lng: p.coords.longitude, acc: Math.round(p.coords.accuracy) };
+    $('g_lat').value = S.geo.lat.toFixed(6); $('g_lng').value = S.geo.lng.toFixed(6);
+    $('g_msg').textContent = 'Precisión ±' + S.geo.acc + ' m';
+  }, function (e) { $('g_msg').textContent = 'No se pudo obtener la ubicación (' + e.message + '). Cargala a mano.'; }, { enableHighAccuracy: true, timeout: 20000 });
+}
+function compress(file) {
+  return new Promise(function (res, rej) {
+    var url = URL.createObjectURL(file), img = new Image();
+    img.onload = function () {
+      var k = Math.min(1, 1600 / Math.max(img.width, img.height)), c = document.createElement('canvas');
+      c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url); res(c.toDataURL('image/jpeg', 0.72));
+    };
+    img.onerror = function () { URL.revokeObjectURL(url); rej(new Error('Imagen no válida')); };
+    img.src = url;
+  });
+}
+function addFotos(e) {
+  var files = Array.prototype.slice.call(e.target.files, 0, 4 - S.fotos.length);
+  Promise.all(files.map(compress)).then(function (arr) { S.fotos = S.fotos.concat(arr); drawThumbs(); e.target.value = ''; })
+    .catch(function (er) { alert(er.message); });
+}
+function drawThumbs() {
+  $('thumbs').innerHTML = S.fotos.map(function (f, i) { return '<div><img src="' + f + '"><button onclick="S.fotos.splice(' + i + ',1);drawThumbs()">×</button></div>'; }).join('');
+}
+function validate(scope, fields) {
+  var errs = [];
+  fields.forEach(function (f) {
+    var el = $(scope + '_' + f.id), v = (el.value || '').trim();
+    var bad = (f.required && !v) || (f.type === 'number' && v && (isNaN(Number(v)) || (f.min !== undefined && Number(v) < f.min) || (f.max !== undefined && Number(v) > f.max)));
+    if (bad) { el.classList.add('invalid'); errs.push(f.label); }
+  });
+  return errs;
+}
+function save() {
+  var t = C.tipos[S.tipo];
+  var errs = validate('c', C.comunes).concat(validate('m', t.campos));
+  if (errs.length) {
+    $('formErr').innerHTML = '<div class="err">Revisá: ' + esc(errs.join(', ')) + '</div>';
+    var first = document.querySelector('.invalid'); if (first) first.scrollIntoView({ block: 'center' });
+    return;
+  }
+  var lat = $('g_lat').value.trim(), lng = $('g_lng').value.trim();
+  var rec = {
+    id: uuid(), tipo: S.tipo, creado: new Date().toISOString(),
+    comunes: collect('c', C.comunes), campos: collect('m', t.campos),
+    geo: { lat: lat, lng: lng, acc: S.geo && String(S.geo.lat.toFixed(6)) === lat ? S.geo.acc : '' },
+    fotos: S.fotos.slice()
+  };
+  var keep = {}; ['cliente', 'establecimiento', 'instrumento', 'n_serie', 'fecha_calibracion', 'sector'].forEach(function (k) { keep[k] = rec.comunes[k]; });
+  localStorage.setItem('mc_last', JSON.stringify(keep));
+  $('btnSave').disabled = true;
+  qPut(rec).then(function () {          // primero se persiste en el equipo; después se intenta enviar
+    return api('submit', rec).then(function (r) {
+      return qDel(rec.id).then(function () { done(true, r); });
+    }).catch(function (e) {
+      if (authFail(e)) return;
+      if (e.code === 'VALIDATION') { $('btnSave').disabled = false; $('formErr').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; return qDel(rec.id); }
+      done(false);
+    });
+  }).catch(function (e) { $('btnSave').disabled = false; alert('No se pudo guardar en el equipo: ' + e.message); });
+}
+function done(enviado, r) {
+  $('app').innerHTML = '<div class="card">' +
+    (enviado ? '<div class="okmsg">✓ Medición guardada en la planilla.' + (r && r.cumple ? ' Resultado: <span class="badge ' + esc(r.cumple) + '">' + esc(r.cumple) + '</span>' : '') + '</div>'
+             : '<div class="warn">Guardada en el equipo (sin conexión). Se enviará automáticamente cuando vuelva la señal.</div>') +
+    '<div class="row" style="margin-top:12px"><button class="pri" onclick="go(\'form\',\'' + S.tipo + '\')">Otra medición igual</button><button onclick="go(\'home\')">Inicio</button></div></div>';
+}
+
+/* ---------- listado ---------- */
+function vList() {
+  $('app').innerHTML = '<div class="card"><h2>Registros recientes</h2><div id="lst">Cargando…</div></div>';
+  api('list', { limit: 80 }).then(function (items) {
+    $('lst').innerHTML = items.length ? items.map(function (x) {
+      return '<div class="item"><span class="badge ' + esc(x.cumple || 'N/A') + '">' + esc(x.cumple || '—') + '</span> <b>' + esc(x.tipo) + '</b> · ' + esc(x.fecha) +
+        '<div>' + esc(x.cliente) + ' – ' + esc(x.establecimiento) + ' · ' + esc(x.sector) + (x.punto ? ' · ' + esc(x.punto) : '') + '</div>' +
+        '<div class="muted">' + esc(x.detalle) + ' · por ' + esc(x.usuario) + '</div></div>';
+    }).join('') : '<span class="muted">Sin registros todavía.</span>';
+  }).catch(function (e) { if (!authFail(e)) $('lst').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; });
+}
+
+/* ---------- cambio de PIN ---------- */
+function vPin(msg) {
+  $('app').innerHTML = '<div class="card"><h2>Cambiar PIN</h2>' + (msg || '') +
+    '<label>PIN actual</label><input id="p1" type="password" inputmode="numeric">' +
+    '<label>PIN nuevo (6 a 10 dígitos)</label><input id="p2" type="password" inputmode="numeric">' +
+    '<label>Repetir PIN nuevo</label><input id="p3" type="password" inputmode="numeric">' +
+    '<div style="margin-top:16px"><button class="pri" onclick="doPin()">Guardar</button></div></div>';
+}
+function doPin() {
+  if ($('p2').value !== $('p3').value) return vPin('<div class="err">Los PIN nuevos no coinciden</div>');
+  api('changePin', { actual: $('p1').value, nuevo: $('p2').value })
+    .then(function () { vPin('<div class="okmsg">PIN actualizado</div>'); })
+    .catch(function (e) { if (!authFail(e)) vPin('<div class="err">' + esc(e.message) + '</div>'); });
+}
+
+/* ---------- admin de usuarios ---------- */
+function vAdmin(msg) {
+  $('app').innerHTML = '<div class="card"><h2>Usuarios</h2>' + (msg || '') + '<div id="ul">Cargando…</div></div>' +
+    '<div class="card"><h2>Nuevo usuario</h2>' +
+    '<label>Usuario (email o nombre sin espacios)</label><input id="nu" autocapitalize="none">' +
+    '<label>Nombre y apellido</label><input id="nn">' +
+    '<label>Rol</label><select id="nr"><option value="tecnico">Técnico (carga y ve lo suyo)</option><option value="lector">Lector (solo consulta)</option><option value="admin">Administrador</option></select>' +
+    '<div style="margin-top:16px"><button class="pri" onclick="newUser()">Crear</button></div></div>';
+  api('listUsers').then(function (us) {
+    $('ul').innerHTML = '<table><tr><th>Usuario</th><th>Rol</th><th>Activo</th><th></th></tr>' + us.map(function (u) {
+      var e = esc(u.usuario).replace(/'/g, '');
+      return '<tr><td>' + esc(u.nombre) + '<div class="muted">' + esc(u.usuario) + (u.ultimo ? ' · últ. ' + esc(u.ultimo) : '') + '</div></td><td>' + esc(u.rol) + '</td><td>' + esc(u.activo) + '</td>' +
+        '<td><button onclick="resetPin(\'' + e + '\')">Reset PIN</button> <button onclick="setActivo(\'' + e + '\',' + (u.activo !== 'SI') + ')">' + (u.activo === 'SI' ? 'Desactivar' : 'Activar') + '</button></td></tr>';
+    }).join('') + '</table>';
+  }).catch(function (e) { if (!authFail(e)) $('ul').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; });
+}
+function pinMsg(u, pin) { return '<div class="okmsg">PIN para <b>' + esc(u) + '</b>: <div class="pin">' + esc(pin) + '</div>Pasáselo por un canal privado; se ve una sola vez. Debe cambiarlo al ingresar.</div>'; }
+function newUser() {
+  var u = $('nu').value.trim();
+  api('createUser', { usuario: u, nombre: $('nn').value, rol: $('nr').value })
+    .then(function (r) { vAdmin(pinMsg(u, r.pin)); })
+    .catch(function (e) { if (!authFail(e)) vAdmin('<div class="err">' + esc(e.message) + '</div>'); });
+}
+function resetPin(u) {
+  if (!confirm('¿Generar un PIN nuevo para ' + u + '?')) return;
+  api('resetPin', { usuario: u }).then(function (r) { vAdmin(pinMsg(u, r.pin)); }).catch(function (e) { if (!authFail(e)) vAdmin('<div class="err">' + esc(e.message) + '</div>'); });
+}
+function setActivo(u, a) {
+  api('setActivo', { usuario: u, activo: a }).then(function () { vAdmin(); }).catch(function (e) { if (!authFail(e)) vAdmin('<div class="err">' + esc(e.message) + '</div>'); });
+}
+
+/* ---------- arranque ---------- */
+updateNet();
+if (S.token) start(); else go('login');
+</script>
+</body>
+</html>
