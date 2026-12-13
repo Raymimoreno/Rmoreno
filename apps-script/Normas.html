@@ -1,0 +1,182 @@
+<script>
+/**
+ * BIBLIOTECA NORMATIVA – AIRE (calidad de aire y emisiones gaseosas)
+ * Solo valores transcriptos y verificados contra el texto de la norma (fuente indicada en cada tabla).
+ * Para agregar o corregir un valor: editar acá, subir la versión de APP_CONFIG y volver a desplegar.
+ * NO cargar valores de memoria ni trasladar valores entre jurisdicciones.
+ *
+ * Valores de calidad de aire en µg/m³ referidos a 25 °C y 1 atm (salvo indicación).
+ * v: número (vale para todas las etapas) o array por etapa (null = sin valor en esa etapa).
+ */
+var NORMAS = (function () {
+
+  // Parámetros: clave → etiqueta del formulario y peso molecular (g/mol) para conversiones ppm ↔ masa.
+  var PARAMS = [
+    ['CO', 'CO – Monóxido de carbono', 28.01], ['NO2', 'NO₂ – Dióxido de nitrógeno', 46.01],
+    ['NOx', 'NOx (expresado como NO₂)', 46.01], ['SO2', 'SO₂ – Dióxido de azufre', 64.07],
+    ['O3', 'O₃ – Ozono', 48.00], ['PM10', 'PM10 – Material particulado', null], ['PM25', 'PM2,5 – Material particulado', null],
+    ['MPS', 'Material particulado sedimentable', null], ['PST', 'Partículas totales / material particulado (emisión)', null],
+    ['Pb', 'Plomo', null], ['H2S', 'H₂S – Sulfuro de hidrógeno', 34.08], ['NH3', 'NH₃ – Amoníaco', 17.03],
+    ['HCl', 'HCl – Cloruro de hidrógeno', 36.46], ['HCN', 'HCN – Cianuro de hidrógeno', 27.03], ['Cl2', 'Cloro', 70.90],
+    ['Benceno', 'Benceno', 78.11], ['Tolueno', 'Tolueno', 92.14], ['Xilenos', 'Xilenos', 106.16],
+    ['Etilbenceno', 'Etilbenceno', 106.17], ['Estireno', 'Estireno', 104.15], ['Formaldehido', 'Formaldehído', 30.03],
+    ['Acetaldehido', 'Acetaldehído', 44.05], ['Acetona', 'Acetona', 58.08], ['AcAcetico', 'Ácido acético', 60.05],
+    ['Metanol', 'Metanol', 32.04], ['MEK', 'Metiletilcetona', 72.11], ['Fenol', 'Fenol', 94.11],
+    ['Naftaleno', 'Naftaleno', 128.17], ['CS2', 'Disulfuro de carbono', 76.14], ['CloruroVinilo', 'Cloruro de vinilo', 62.50],
+    ['DCE', '1,2-Dicloroetano', 98.96], ['TCE', 'Tricloroetileno', 131.39], ['CCl4', 'Tetracloruro de carbono', 153.82],
+    ['Acroleina', 'Acroleína', 56.06], ['Ciclohexano', 'Ciclohexano', 84.16], ['Anilina', 'Anilina', 93.13],
+    ['AcetatoVinilo', 'Acetato de vinilo', 86.09], ['Clorobenceno', 'Clorobenceno', 112.56], ['Cresoles', 'Cresoles', 108.14],
+    ['TDI', 'Diisocianato de tolueno', 174.16], ['H2SO4', 'Ácido sulfúrico / niebla ácida', 98.08],
+    ['Fluoruros', 'Fluoruros', null], ['Cadmio', 'Cadmio', null], ['Cromo', 'Cromo', null], ['CromoVI', 'Cromo hexavalente', null],
+    ['Arsenico', 'Arsénico', null], ['Manganeso', 'Manganeso', null], ['HgVapor', 'Mercurio vapor (elemental)', 200.59],
+    ['HAP', 'Hidrocarburos aromáticos polinucleares', null], ['COVT', 'COV totales', null], ['Otro', 'Otro (cargar nombre y PM)', null]
+  ];
+  var BY_LABEL = {}, BY_KEY = {};
+  PARAMS.forEach(function (p) { var o = { key: p[0], label: p[1], pm: p[2] }; BY_LABEL[p[1]] = o; BY_KEY[p[0]] = o; });
+
+  var PERIODOS = ['15 min', '20 min', '30 min', '1 h', '8 h', '24 h', '1 mes', '3 meses', '1 año'];
+
+  var JUR = {
+    PBA: 'Provincia de Buenos Aires – Dec. 1074/18',
+    CABA: 'CABA – Ley 1356 / Dec. 198/06 (Res. 68/APrA/21)',
+    NAC: 'Nación – Dec. 831/93 (referencia)'
+  };
+  var JUR_OPC = [JUR.PBA, JUR.CABA, JUR.NAC];
+  function jurKey(label) { for (var k in JUR) if (JUR[k] === label) return k; return null; }
+
+  var ETAPAS = {
+    PBA: ['Valores iniciales', '1ª etapa', '2ª etapa', '3ª etapa'],
+    CABA: ['1ª etapa', '2ª etapa', '3ª etapa', '4ª etapa', '5ª etapa']
+  };
+
+  /* ---------- PBA: Dec. 1074/18, Anexo III (IF-2018-19824908-GDEBA-OPDS) ---------- */
+  var T_A = 'Dec. 1074/18 Anexo III Tabla A', T_B = 'Dec. 1074/18 Anexo III Tabla B', T_C = 'Dec. 1074/18 Anexo III Tabla C';
+  var PBA_CA = [
+    // Tabla A – Valores Norma (norma primaria). Etapas: [iniciales, 1ª, 2ª, 3ª]
+    { p: 'PM10', per: '24 h', v: [150, 150, 150, 150], t: T_A, tipo: 'Valor norma', pauta: 'No superar más de una vez al año' },
+    { p: 'PM10', per: '1 año', v: [50, 50, 50, 50], t: T_A, tipo: 'Valor norma', pauta: 'Media aritmética anual' },
+    { p: 'PM25', per: '24 h', v: [null, 75, 40, 35], t: T_A, tipo: 'Valor norma', pauta: 'No superar más de una vez al año (continuo: percentil 99 anual)' },
+    { p: 'PM25', per: '1 año', v: [null, 25, 15, 12], t: T_A, tipo: 'Valor norma', pauta: 'Media aritmética anual' },
+    { p: 'SO2', per: '1 h', v: [null, 250, 230, 196], t: T_A, tipo: 'Valor norma', pauta: 'No superar más de una vez al año (continuo: percentil 99)' },
+    { p: 'SO2', per: '24 h', v: [365, 200, 160, 125], t: T_A, tipo: 'Valor norma', pauta: 'No superar más de una vez al año' },
+    { p: 'NO2', per: '1 h', v: [367, 320, 288, 188], t: T_A, tipo: 'Valor norma', pauta: 'No superar más de una vez al año (continuo: percentil 98)' },
+    { p: 'NO2', per: '1 año', v: [100, 100, 100, 100], t: T_A, tipo: 'Valor norma', pauta: 'Media aritmética anual' },
+    { p: 'O3', per: '8 h', v: [null, 137, 120, 100], t: T_A, tipo: 'Valor norma', pauta: 'Concentraciones medias de 8 h' },
+    { p: 'CO', per: '1 h', v: 40000, t: T_A, tipo: 'Valor norma', pauta: 'Media aritmética del período' },
+    { p: 'CO', per: '8 h', v: 10000, t: T_A, tipo: 'Valor norma', pauta: 'Media aritmética del período' },
+    { p: 'Pb', per: '3 meses', v: [1.5, 0.75, 0.40, 0.15], t: T_A, tipo: 'Valor norma', pauta: 'Media aritmética del período' },
+    // Tabla C
+    { p: 'MPS', per: '1 mes', v: 1, u: 'mg/cm²', t: T_C, tipo: 'Valor norma', pauta: 'Flujo másico vertical de partículas sedimentables' }
+  ];
+  // Tabla B – Niveles guía (valores objetivo, µg/m³)
+  [['Acetona', 36000, '8 h'], ['AcAcetico', 2470, '8 h'], ['HCN', 95, '15 min'], ['H2SO4', 2, '8 h'],
+   ['NH3', 2430, '15 min'], ['NH3', 1390, '30 min'], ['NH3', 1800, '8 h'], ['Benceno', 0.096, '1 año'],
+   ['Cadmio', 0.00011, '1 año'], ['HCl', 150, '24 h'], ['CloruroVinilo', 1, '24 h'], ['CloruroVinilo', 0.2, '1 año'],
+   ['CromoVI', 0.0000167, '1 año'], ['DCE', 0.03, '1 año'], ['Estireno', 26.3, '1 año'], ['Fenol', 90, '8 h'],
+   ['HgVapor', 0.95, '8 h'], ['Metanol', 3100, '8 h'], ['MEK', 390, '24 h'], ['Naftaleno', 120, '8 h'],
+   ['CS2', 150, '24 h'], ['Tolueno', 1400, '8 h'], ['Xilenos', 5200, '8 h'], ['Acroleina', 0.037, '24 h'],
+   ['Formaldehido', 0.062, '1 año']
+  ].forEach(function (x) { PBA_CA.push({ p: x[0], per: x[2], v: x[1], t: T_B, tipo: 'Nivel guía', pauta: 'Valor objetivo de referencia' }); });
+  // Tabla B también trae (sin clave propia en la lista de parámetros, cargar como "Otro"): acrilato de metilo 3500 (8 h),
+  // anhídrido ftálico 300 (8 h), anhídrido maleico 20 (8 h), dimetilamina 2 (24 h), dióxido de manganeso 0,054 (24 h),
+  // sulfato de manganeso 0,012 (24 h), mercurio inorgánico 0,48 (8 h), mercurio orgánico 0,05 (8 h),
+  // metacrilato de metilo 400 (24 h), pentóxido de vanadio 1 (8 h), propileno 5500 (8 h).
+
+  /* ---------- CABA: Dec. 198/06 Anexo III sustituido por Res. 68/APrA/21, Anexo I (IF-2021-12564371-GCABA-APRA) ---------- */
+  var T_CABA = 'Res. 68/APrA/21 Anexo I (Dec. 198/06 Anexo III)';
+  var CABA_CA = [
+    // Etapas [1ª..5ª]. ppb/ppm cuando la norma también los fija: se compara en la misma unidad que se midió.
+    { p: 'CO', per: '1 h', v: [40000, 40000, 30000, 30000, 30000], ppm: [35, 35, 26, 26, 26], t: T_CABA, tipo: 'Primario', pauta: 'Concentraciones medias de 1 h' },
+    { p: 'CO', per: '8 h', v: 10000, ppm: 9, t: T_CABA, tipo: 'Primario', pauta: 'Concentraciones medias de 8 h móviles' },
+    { p: 'NO2', per: '1 h', v: [320, 288, 200, 200, 200], ppb: [170, 153, 106, 106, 106], t: T_CABA, tipo: 'Primario y secundario', pauta: 'Etapas 1-2: percentil 98 anual; etapas 3-5: máximo anual' },
+    { p: 'NO2', per: '1 año', v: [100, 80, 60, 40, 40], ppb: [53, 43, 32, 21, 21], t: T_CABA, tipo: 'Primario y secundario', pauta: 'Promedio aritmético anual' },
+    { p: 'PM10', per: '24 h', v: [150, 150, 100, 75, 50], t: T_CABA, tipo: 'Primario y secundario', pauta: 'Monitoreo manual: no superar más de una vez al año' },
+    { p: 'PM10', per: '1 año', v: [50, 50, 50, 30, 20], t: T_CABA, tipo: 'Primario y secundario', pauta: 'Promedio aritmético anual' },
+    { p: 'PM25', per: '24 h', v: [65, 65, 50, 37.5, 25], t: T_CABA, tipo: 'Primario y secundario', pauta: 'Monitoreo manual: no superar más de una vez al año' },
+    { p: 'PM25', per: '1 año', v: [15, 15, 15, 12, 10], t: T_CABA, tipo: 'Primario y secundario', pauta: 'Promedio aritmético anual' },
+    { p: 'SO2', per: '1 h', v: [250, 230, 196, 196, 196], ppb: [96, 88, 75, 75, 75], t: T_CABA, tipo: 'Primario y secundario', pauta: 'Etapas 1-2: percentil 99 anual; etapas 3-5: máximo' },
+    { p: 'SO2', per: '24 h', v: [200, 160, 125, 50, 20], ppb: [76, 61, 48, 19, 8], t: T_CABA, tipo: 'Primario', pauta: 'Percentil 98 anual' },
+    { p: 'SO2', per: '1 año', v: [80, 80, 80, null, null], ppb: [30, 30, 30, null, null], t: T_CABA, tipo: 'Primario', pauta: 'Promedio aritmético anual' },
+    { p: 'O3', per: '8 h', v: [137, 120, 100, 100, 100], ppb: [70, 61, 51, 51, 51], t: T_CABA, tipo: 'Primario y secundario', pauta: 'Etapas 1-2: percentil 98 anual; etapas 3-5: máximo anual' },
+    { p: 'Benceno', per: '1 año', v: [7, 6, 5, 4, 3], t: T_CABA, tipo: 'Primario', pauta: 'Promedio aritmético anual' },
+    { p: 'Pb', per: '3 meses', v: [0.75, 0.4, 0.15, 0.15, 0.15], t: T_CABA, tipo: 'Primario y secundario', pauta: 'Promedio aritmético trimestral' },
+    { p: 'MPS', per: '1 mes', v: 1, u: 'mg/cm²', t: T_CABA, tipo: 'Primario', pauta: 'Deposición de 30 días: no superar más de una vez al año' }
+  ];
+
+  /* ---------- Nación: Dec. 831/93 (reglamentario Ley 24.051) Anexo II ---------- */
+  // Tabla 10: niveles guía de calidad de aire ambiental (mg/m³ → µg/m³). Concebidos para el entorno de plantas
+  // de tratamiento / disposición de residuos peligrosos; se usan como referencia técnica.
+  var T_10 = 'Dec. 831/93 Anexo II Tabla 10';
+  var NAC_CA = [];
+  [['Acetaldehido', 0.01, 30], ['AcetatoVinilo', 0.15, 30], ['NH3', 1.5, 30], ['Anilina', 0.05, 30], ['Arsenico', 0.01, 20],
+   ['Benceno', 0.2, 20], ['Cadmio', 0.01, 30], ['HCN', 0.015, 30], ['Ciclohexano', 1.4, 30], ['Cl2', 0.01, 20],
+   ['Clorobenceno', 0.1, 30], ['HCl', 0.05, 30], ['Cresoles', 0.6, 30], ['Cromo', 0.0015, 30], ['DCE', 3, 30],
+   ['TDI', 0.05, 30], ['Estireno', 0.01, 30], ['Fenol', 0.01, 20], ['Fluoruros', 0.02, 30], ['Formaldehido', 0.035, 30],
+   ['HAP', 5, 30], ['Manganeso', 0.03, 30], ['Naftaleno', 0.003, 30], ['H2SO4', 0.006, 30], ['NOx', 0.9, 60],
+   ['O3', 0.3, 60], ['Pb', 0.002, 30], ['CS2', 0.03, 30], ['H2S', 0.008, 30], ['CCl4', 4, 30], ['Tolueno', 0.6, 30],
+   ['TCE', 0.2, 30], ['Xilenos', 0.2, 30]
+  ].forEach(function (x) {
+    NAC_CA.push({ p: x[0], per: x[2] === 60 ? '1 h' : x[2] + ' min', v: x[1] * 1000, t: T_10, tipo: 'Nivel guía (referencia)', pauta: 'Período de promedio ' + x[2] + ' min' });
+  });
+  // También en Tabla 10, sin clave propia: metil paratión 0,008 mg/m³ (30 min).
+
+  // Tabla 11: estándares de emisiones gaseosas (mg/s). Válidos para: chimenea de 30 m, efluente a 130 °C,
+  // caudal 144 m³/s, llanura uniforme, 2 km entre chimeneas similares; superficie: zona de protección de 500 m.
+  var T_11 = 'Dec. 831/93 Anexo II Tabla 11';
+  var NAC_EM = {};
+  [['Acetaldehido', 3.5, 1.2e3], ['AcetatoVinilo', 5.2e1, 1.85e4], ['NH3', 5.2e2, 1.85e5], ['Anilina', 1.8e1, 6.1e3],
+   ['Arsenico', 3.2, 1.1e3], ['Benceno', 6.4e1, 2.2e4], ['Cadmio', 3.5, 1.2e3], ['HCN', 5.2, 1.85e3], ['Ciclohexano', 4.9e2, 1.7e5],
+   ['Cl2', 3.2, 1.1e3], ['Clorobenceno', 3.5e1, 1.2e4], ['HCl', 1.8e1, 6.1e3], ['Cresoles', 2.1e2, 7.4e4], ['Cromo', 0.5, 1.8e2],
+   ['DCE', 1.0e3, 3.7e5], ['TDI', 1.8e1, 6.1e3], ['Estireno', 3.5, 1.2e3], ['Fenol', 3.2, 1.1e3], ['Fluoruros', 7.0, 2.4e3],
+   ['Formaldehido', 1.2e1, 4.3e3], ['HAP', 1.7e3, 6.1e5], ['Manganeso', 1.0e1, 3.7e3], ['Naftaleno', 1.0, 3.7e2],
+   ['H2SO4', 2.0, 7.4e2], ['NOx', 4.4e2, 1.2e5], ['O3', 1.4e2, 4.2e4], ['Pb', 0.7, 2.4e2], ['CS2', 1.0e1, 3.7e3],
+   ['H2S', 3.0, 9.8e2], ['CCl4', 1.4e3, 4.9e5], ['Tolueno', 2.1e2, 7.4e4], ['TCE', 7.0e1, 2.4e4], ['Xilenos', 7.0e1, 2.4e4]
+  ].forEach(function (x) { NAC_EM[x[0]] = { superficie: x[1], chimenea30: x[2], t: T_11 }; });
+
+  var CA = { PBA: PBA_CA, CABA: CABA_CA, NAC: NAC_CA };
+
+  /** Valores de calidad de aire para un parámetro/período/jurisdicción/etapa (índice). */
+  function buscarCA(jur, pkey, periodo, etapaIx) {
+    var out = [];
+    (CA[jur] || []).forEach(function (e) {
+      if (e.p !== pkey || e.per !== periodo) return;
+      function pick(x) { return Array.isArray(x) ? (etapaIx === null || etapaIx === undefined ? null : x[etapaIx]) : x; }
+      var ug = pick(e.v);
+      if (ug === null || ug === undefined) return;
+      out.push({ ug: ug, ppb: e.ppb ? pick(e.ppb) : (e.ppm ? pick(e.ppm) * 1000 : null), unidad: e.u || 'µg/m³',
+                 tabla: e.t, tipo: e.tipo, pauta: e.pauta });
+    });
+    return out;
+  }
+  function periodosCA(jur, pkey) {
+    return (CA[jur] || []).filter(function (e) { return e.p === pkey; }).map(function (e) { return e.per; })
+      .filter(function (x, i, a) { return a.indexOf(x) === i; });
+  }
+
+  /* ---------- Marco legal para el informe ---------- */
+  var MARCO = {
+    PBA: {
+      ca: 'Ley 5965 y Dec. 1074/18, Anexo III: Tabla A (Valores Norma de calidad de aire, implementación en etapas), Tabla B (Niveles Guía) y Tabla C (partículas sedimentables). Valores en µg/m³ a 25 °C y 1 atm.',
+      eg: 'Ley 5965 y Dec. 1074/18: no establece Valores Norma de emisión para fuentes fijas; el impacto se evalúa por modelación de la dispersión contra la calidad de aire (Res. OPDS 559/19, LEGA) y con los límites que fije la licencia. Anexo IV: opacidad y escala de Ringelmann.'
+    },
+    CABA: {
+      ca: 'Ley 1356 y Dec. 198/06, Anexo III sustituido por Res. 68/APrA/21 (Estándares de Calidad de Aire, 5 etapas). Métodos: Anexo X.',
+      eg: 'Ley 1356 y Dec. 198/06: los Límites de Emisión para Fuentes Fijas (LEFs) no están fijados (art. 4); el cumplimiento se evalúa contra los Estándares de Calidad de Aire (Res. 68/APrA/21) y el permiso de emisión. Muestreo: IRAM 29230/29231 o US EPA 40 CFR 60.'
+    },
+    NAC: {
+      ca: 'Dec. 831/93 (reglamentario Ley 24.051), Anexo II Tabla 10: niveles guía de calidad de aire ambiental, como referencia técnica. Ley 20.284 Anexo II: pendiente de incorporar (texto no verificado).',
+      eg: 'Dec. 831/93, Anexo II Tabla 11: estándares de emisión en mg/s, válidos para chimenea de 30 m, 130 °C, 144 m³/s, llanura uniforme y 2 km entre chimeneas similares (referencia técnica).'
+    }
+  };
+
+  /* ---------- PBA Dec. 1074/18 Anexo IV: Ringelmann (minutos permitidos por hora de observación) ---------- */
+  var RINGELMANN_1H = { 0: Infinity, 1: Infinity, 2: 5, 3: 3, 4: 2, 5: 1 };
+
+  return {
+    PARAMS: PARAMS, BY_LABEL: BY_LABEL, BY_KEY: BY_KEY, PERIODOS: PERIODOS,
+    JUR: JUR, JUR_OPC: JUR_OPC, jurKey: jurKey, ETAPAS: ETAPAS,
+    buscarCA: buscarCA, periodosCA: periodosCA, NAC_EM: NAC_EM, MARCO: MARCO, RINGELMANN_1H: RINGELMANN_1H,
+    PARAM_LABELS: PARAMS.map(function (p) { return p[1]; })
+  };
+})();
+</script>

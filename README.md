@@ -11,7 +11,7 @@ Corre en Google Apps Script, así que no paga hosting ni servidor.
   - `admin`: carga datos, ve todo y gestiona usuarios.
   - `tecnico`: carga datos y ve solo lo suyo.
   - `lector`: solo consulta.
-- **Tipos de medición**: ruido, iluminación, carga térmica, contaminantes químicos y material particulado, efluentes, emisiones y calidad de aire, puesta a tierra, y "otra".
+- **Tipos de medición**: ruido, iluminación, carga térmica, contaminantes químicos y material particulado, efluentes, calidad de aire (inmisión), emisiones gaseosas (fuente fija), puesta a tierra, y "otra".
 - **Evaluación en vivo** mientras se carga (cumple o no cumple):
   - dosis de ruido;
   - uniformidad de la iluminación;
@@ -30,7 +30,7 @@ Corre en Google Apps Script, así que no paga hosting ni servidor.
 1. Entrá a https://script.google.com con **tu** cuenta, es decir, la del Drive donde querés los datos. Creá un **Proyecto nuevo** y llamalo "Mediciones de campo".
 2. **Copiá los archivos de `apps-script/`**:
    - `Code.gs`: pegalo en el `Código.gs` que viene por defecto, reemplazando todo su contenido.
-   - `Index.html` y `Config.html`: creá cada uno con **+ → HTML**, usando exactamente esos nombres sin la extensión (`Index` y `Config`), y pegá el contenido.
+   - `Index.html`, `Normas.html` y `Config.html`: creá cada uno con **+ → HTML**, usando exactamente esos nombres sin la extensión (`Index`, `Normas` y `Config`), y pegá el contenido.
    - `appsscript.json`: en ⚙️ *Configuración del proyecto*, activá "Mostrar el archivo de manifiesto appsscript.json" y pegá el contenido.
 3. **Ejecutá la configuración inicial**:
    1. Elegí la función `setup` en la barra de arriba y tocá **Ejecutar**.
@@ -68,7 +68,9 @@ Ejecutá la función `resetearPinAdmin` desde el editor. El PIN nuevo aparece en
   - Lo que no puede es **abrirse** sin señal, porque Google Apps Script no permite instalar un modo offline completo (service worker).
   - Si trabajás seguido en lugares sin cobertura, la fase 2 es mover la interfaz a una PWA instalable, manteniendo este mismo backend.
 - **iPhone (Safari)**: los datos que quedan pendientes más de 7 días sin abrir la app pueden borrarse. Hay que sincronizar en el día.
-- **Límites normativos de referencia**: el VL de TGBH, la iluminancia requerida, el CMP, los límites de efluentes y aire, y el máximo de puesta a tierra **los carga el técnico**. No están precargados porque dependen de:
+- **Aire (calidad de aire y emisiones)**: los valores de Dec. 1074/18 (PBA), Res. 68/APrA/21 (CABA) y Dec. 831/93 (Nación, referencia) están precargados en `Normas.html`, transcriptos de los textos oficiales. La Ley 20.284 todavía no está cargada. Ver `docs/criterios-normativos.md`.
+- **Informes**: desde "Generar informe" se crea un borrador en una planilla nueva (carpeta `Informes`) con resumen, datos de campo y conclusiones. Solo incluye registros cargados desde la v1.2.0, que guardan sus datos crudos en la columna `Datos (JSON)`.
+- **Otros límites normativos de referencia**: el VL de TGBH, la iluminancia requerida, el CMP, los límites de efluentes y el máximo de puesta a tierra **los carga el técnico**. No están precargados porque dependen de:
   - la tarea, la carga metabólica y el régimen de trabajo;
   - la jurisdicción;
   - el esquema de conexión a tierra.
@@ -83,6 +85,7 @@ Ejecutá la función `resetearPinAdmin` desde el editor. El PIN nuevo aparece en
 apps-script/
   Code.gs          backend: login, roles, guardado, fotos, auditoría
   Index.html       interfaz para móvil, PC y tablet, con cola sin conexión (IndexedDB)
+  Normas.html      biblioteca normativa de aire (valores verificados, con fuente)
   Config.html      formularios y cálculos de cada tipo de medición (se editan acá)
   appsscript.json  manifiesto (zona horaria Argentina, publicación como app web)
 ```

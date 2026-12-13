@@ -29,6 +29,7 @@
   button:disabled { opacity:.6; }
   .row { display:flex; gap:10px; flex-wrap:wrap; }
   .row > * { flex:1 1 140px; }
+  .pf { margin:6px 0; padding-top:6px; border-top:1px solid #e3e8e3; }
   .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(160px,1fr)); gap:10px; }
   .tipo { text-align:left; padding:14px; min-height:84px; }
   .tipo b { display:block; font-size:15px; } .tipo small { color:var(--gris); font-size:12px; }
@@ -60,6 +61,7 @@
 <div id="net"></div>
 <main id="app"><div class="card">Cargando…</div></main>
 
+<?!= include('Normas'); ?>
 <?!= include('Config'); ?>
 
 <script>
@@ -159,7 +161,7 @@ function go(view, arg) {
   $('btnHome').hidden = (view === 'login' || view === 'home');
   $('app').oninput = null; $('app').onchange = null;
   window.scrollTo(0, 0);
-  ({ login: vLogin, home: vHome, form: vForm, list: vList, admin: vAdmin, pin: vPin })[view](arg);
+  ({ login: vLogin, home: vHome, form: vForm, list: vList, admin: vAdmin, pin: vPin, informe: vInforme })[view](arg);
 }
 
 /* ---------- login ---------- */
@@ -197,16 +199,21 @@ function start() {
 /* ---------- inicio ---------- */
 function vHome() {
   var u = S.user, puedeCargar = u.rol !== 'lector';
-  var tipos = Object.keys(C.tipos).map(function (k) {
-    var t = C.tipos[k];
-    return '<button class="tipo" onclick="go(\'form\',\'' + k + '\')"><b>' + esc(t.nombre) + '</b><small>' + esc(t.norma) + '</small></button>';
+  var areas = [];
+  Object.keys(C.tipos).forEach(function (k) { var a = C.tipos[k].area || 'Otras'; if (areas.indexOf(a) < 0) areas.push(a); });
+  var tipos = areas.map(function (a) {
+    return '<h3>' + esc(a) + '</h3><div class="grid">' + Object.keys(C.tipos).filter(function (k) { return (C.tipos[k].area || 'Otras') === a; }).map(function (k) {
+      var t = C.tipos[k];
+      return '<button class="tipo" onclick="go(\'form\',\'' + k + '\')"><b>' + esc(t.nombre) + '</b><small>' + esc(t.norma) + '</small></button>';
+    }).join('') + '</div>';
   }).join('');
   $('app').innerHTML =
     '<div class="card"><div class="row" style="align-items:center"><div><b>' + esc(u.nombre) + '</b><div class="muted">' + esc(u.u) + ' · ' + esc(u.rol) + '</div></div>' +
     '<div style="text-align:right"><button onclick="go(\'pin\')">Cambiar PIN</button> <button onclick="logout()">Salir</button></div></div>' +
     '<div id="pend" style="margin-top:10px"></div></div>' +
-    (puedeCargar ? '<div class="card"><h2>Nueva medición</h2><div class="grid">' + tipos + '</div></div>' : '') +
+    (puedeCargar ? '<div class="card"><h2>Nueva medición</h2>' + tipos + '</div>' : '') +
     '<div class="card"><div class="row"><button onclick="go(\'list\')">Ver registros</button>' +
+    (puedeCargar ? '<button onclick="go(\'informe\')">Generar informe</button>' : '') +
     (u.rol === 'admin' ? '<button onclick="go(\'admin\')">Usuarios</button>' + (S.boot.sheetUrl ? '<button onclick="window.open(\'' + esc(S.boot.sheetUrl) + '\')">Abrir planilla</button>' : '') : '') +
     '</div></div>';
   refreshPending();
@@ -279,7 +286,7 @@ function vForm(tipo) {
   ['cliente', 'establecimiento', 'instrumento', 'n_serie', 'fecha_calibracion', 'sector'].forEach(function (k) { if (last[k] && $('c_' + k)) $('c_' + k).value = last[k]; });
   $('app').oninput = onInput; $('app').onchange = onInput;
   $('fotoIn').addEventListener('change', addFotos);
-  t.campos.forEach(function (f) { if (f.type === 'group') for (var i = 0; i < Math.max(1, f.min || 0); i++) addItem('m', f.id); });
+  t.campos.forEach(function (f) { if (f.type === 'group') for (var i = 0; i < (f.min === 0 ? 0 : Math.max(1, f.min || 0)); i++) addItem('m', f.id); });
   checkCal(); refresh();
 }
 function onInput(e) { if (e.target.id === 'c_instrumento') fillInstr(); if (e.target.classList) e.target.classList.remove('invalid'); checkCal(); refresh(); }
@@ -331,7 +338,13 @@ function preview() {
   var fv = formValues(), v = Object.assign({}, fv.comunes, fv.campos);
   var r; try { r = t.calc(v); } catch (e) { r = { cumple: 'PENDIENTE', detalle: '' }; }
   var sal = (t.salidas || []).map(function (s) { var x = r.salidas && r.salidas[s.id]; return (x !== null && x !== undefined) ? esc(s.label) + ': <b>' + esc(x) + (s.unit ? ' ' + esc(s.unit) : '') + '</b>' : ''; }).filter(Boolean).join(' · ');
-  $('preview').innerHTML = 'Evaluación preliminar: <span class="badge ' + esc(r.cumple) + '">' + esc(r.cumple) + '</span> ' + (sal ? '<div>' + sal + '</div>' : '') + '<div class="muted">' + esc(r.detalle) + '</div>';
+  var det = r.filas ? r.filas.map(function (f) {
+      return '<div class="pf"><span class="badge ' + esc(f.estado) + '">' + esc(f.estado) + '</span> <b>' + esc(f.parametro) + (f.periodo ? ' (' + esc(f.periodo) + ')' : '') + '</b>: ' +
+        esc(f.resultado_txt) + (f.limite_txt ? ' vs ' + esc(f.limite_txt) + (f.pct !== null && f.pct !== undefined ? ' · ' + esc(String(f.pct).replace('.', ',')) + ' %' : '') : '') +
+        (f.obs ? '<div class="muted">' + esc(f.obs) + '</div>' : '') + '</div>';
+    }).join('') + (r.notas && r.notas.length ? '<div class="muted">' + esc(r.notas.join(' · ')) + '</div>' : '')
+    : '<div class="muted">' + esc(r.detalle) + '</div>';
+  $('preview').innerHTML = 'Evaluación preliminar: <span class="badge ' + esc(r.cumple) + '">' + esc(r.cumple) + '</span> ' + (sal ? '<div>' + sal + '</div>' : '') + det;
 }
 function getGeo() {
   if (!navigator.geolocation) { $('g_msg').textContent = 'El navegador no permite GPS; cargá las coordenadas a mano.'; return; }
@@ -425,6 +438,30 @@ function vList() {
         '<div class="muted">' + esc(x.detalle) + ' · por ' + esc(x.usuario) + '</div></div>';
     }).join('') : '<span class="muted">Sin registros todavía.</span>';
   }).catch(function (e) { if (!authFail(e)) $('lst').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; });
+}
+
+/* ---------- informes (ambiente – aire) ---------- */
+function vInforme() {
+  var b = S.boot, hoy = new Date().toISOString().slice(0, 10);
+  $('app').innerHTML = '<div class="card"><h2>Generar informe</h2>' + datalists() +
+    '<label>Tipo</label><select id="i_tipo"><option value="calidad_aire">Calidad de aire (inmisión)</option><option value="emisiones">Emisiones gaseosas</option></select>' +
+    '<label>Cliente <span class="req">*</span></label><input id="i_cli" list="dl_clientes" autocomplete="off">' +
+    '<label>Establecimiento</label><input id="i_est" list="dl_establecimientos" autocomplete="off">' +
+    '<div class="row"><div><label>Desde</label><input id="i_desde" type="date"></div><div><label>Hasta</label><input id="i_hasta" type="date" value="' + hoy + '"></div></div>' +
+    '<div class="help">Crea una planilla nueva en la carpeta "Informes" con el resumen de resultados, los datos de campo y las conclusiones por parámetro. ' +
+    'Es un borrador: revisalo antes de emitir. ' + (S.user.rol === 'tecnico' ? 'Como técnico, incluye solo tus registros.' : '') + '</div>' +
+    '<div style="margin-top:16px"><button class="pri" id="i_btn" onclick="doInforme()">Generar</button></div><div id="i_out" style="margin-top:12px"></div></div>';
+}
+function doInforme() {
+  var p = { tipo: $('i_tipo').value, cliente: $('i_cli').value.trim(), establecimiento: $('i_est').value.trim(), desde: $('i_desde').value, hasta: $('i_hasta').value };
+  if (!p.cliente) { $('i_out').innerHTML = '<div class="err">Indicá el cliente</div>'; return; }
+  if (!navigator.onLine) { $('i_out').innerHTML = '<div class="warn">Sin conexión: el informe se arma en el servidor.</div>'; return; }
+  $('i_btn').disabled = true; $('i_out').textContent = 'Generando…';
+  api('informe', p).then(function (r) {
+    $('i_out').innerHTML = '<div class="okmsg">✓ ' + esc(r.nombre) + '<br>' + r.registros + ' registro(s), ' + r.filas + ' resultado(s). ' +
+      '<a href="' + esc(r.url) + '" target="_blank" rel="noopener">Abrir planilla</a></div>';
+  }).catch(function (e) { if (!authFail(e)) $('i_out').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; })
+    .finally(function () { $('i_btn').disabled = false; });
 }
 
 /* ---------- cambio de PIN ---------- */

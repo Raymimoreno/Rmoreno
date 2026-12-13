@@ -92,3 +92,49 @@ Fuentes entregadas por el usuario el 13/12/2026:
 - **Ruido de impulso**: pico C ≤ 140 dB.
 - **Si se supera el límite**: programa completo de conservación de la audición, con audiometrías.
 - **Pendiente**: vibraciones mano-brazo y cuerpo entero (Res. 295/03, Anexo V) y ultrasonido.
+
+---
+
+# Ambiente – Aire
+
+Valores en `apps-script/Normas.html`, transcriptos de los textos oficiales del Drive (dic. 2026). No hay valores cargados de memoria.
+
+## Fuentes verificadas
+
+| Jurisdicción | Norma | Qué se usa | Verificación |
+|---|---|---|---|
+| PBA | Dec. 1074/18, Anexo III (IF-2018-19824908-GDEBA-OPDS) | Tabla A (valores norma por etapa), Tabla B (niveles guía), Tabla C (sedimentables) | PDF original, `pdftotext -layout` |
+| PBA | Dec. 1074/18, Anexo IV | Opacidad (≥ 20 % no se permite) y Ringelmann (minutos por hora) | Ídem |
+| PBA | Dec. 1074/18, Apéndice I | ppm ↔ mg/m³: 24,45 L/mol (calidad de aire, 25 °C) y 22,4 L/mol (emisión, 0 °C) | Ídem |
+| CABA | Dec. 198/06, Anexo III sustituido por Res. 68/APrA/21, Anexo I (IF-2021-12564371-GCABA-APRA) | Estándares de calidad de aire, 5 etapas, en µg/m³ y ppb/ppm | PDF original |
+| CABA | Dec. 198/06, art. 4 | Los LEFs (límites de emisión de fuentes fijas) no están fijados | Texto del decreto |
+| Nación | Dec. 831/93, Anexo II, Tabla 10 | Niveles guía de calidad de aire (mg/m³, 20/30/60 min) | Texto del decreto |
+| Nación | Dec. 831/93, Anexo II, Tabla 11 | Estándares de emisión en mg/s (chimenea de 30 m) | Ídem |
+| Nación | Ley 20.284, Anexo II | **No cargada**: no hay texto verificado | Pendiente |
+
+## Criterios de cálculo
+
+**Calidad de aire**
+- Se compara con el valor del mismo período de promedio. Si la norma no fija ese período: "N/A" con los períodos disponibles.
+- Unidades: si se midió en ppm/ppb y la norma fija ppb (CABA), se compara en ppb; si no, se pasa a µg/m³ con 24,45 L/mol.
+- Resultados a condiciones de campo: C₂₅ = C · (1013,25/P) · (T + 273,15)/298,15.
+- `< LD`: cumple si LD ≤ valor; si LD > valor, "PENDIENTE (no concluyente)".
+- Una medición puntual no prueba cumplimiento de pautas estadísticas (percentil 98/99, media anual): la pauta se informa junto al resultado.
+
+**Emisiones**
+- Qn = v · A · (273,15/Ts) · (P/1013,25); base seca si se carga la humedad: Qn · (1 − H/100).
+- ppm → mg/Nm³ = ppm · PM/22,4. Condiciones de conducto → normales: C · (Ts/273,15) · (1013,25/P).
+- Corrección por O₂ (solo para comparar con límites de permiso): C · (21 − O₂ref)/(21 − O₂med). La tasa másica usa la concentración real.
+- Tasa = C · Qn (mg/s). Con `< LD` se usa el LD (conservador, igual que en los informes Etapa 1).
+- PBA: sin valores norma de emisión → "N/A, evaluar por dispersión (Res. 559/19)", salvo límites de LEGA/DISPO cargados. Opacidad y Ringelmann según Anexo IV.
+- CABA: LEFs no fijados → "N/A", salvo límites del permiso de emisión.
+- Nación: tasa vs Tabla 11 (chimenea de 30 m) como referencia, con sus condiciones de validez.
+
+## Decisiones a validar
+
+1. **Etapa vigente**
+   - PBA: por defecto el técnico elige; la 3ª etapa es operativa desde sept. 2022, salvo prórroga zonal.
+   - CABA: no sé si la Comisión Asesora fijó el cronograma de las etapas 4 y 5; verificarlo antes de usarlas.
+2. **Ley 20.284**: falta el texto para cargar su Anexo II.
+3. **CABA, art. 3 del Dec. 198/06**: menciona valores de corto plazo de la Ordenanza 39.025 para fuentes puntuales; no están cargados.
+4. **Dec. 1074/18, Tabla C**: falta la "fracción carbonosa" (0,1 mg/cm³, 24 h). La unidad es atípica y no se cargó.

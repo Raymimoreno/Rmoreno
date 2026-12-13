@@ -5,7 +5,8 @@
  * Para agregar un tipo de medición: copiar un bloque de "tipos", cambiar id/hoja/campos/calc
  * y volver a ejecutar setup() (agrega la hoja nueva sin tocar las existentes).
  *
- * Tipos de campo: text | number | select | textarea | date | datetime
+ * Tipos de campo: text | number | select | textarea | date | datetime | group (ítems repetibles)
+ * Los valores normativos de aire están en Normas.html (objeto NORMAS), que se carga antes que este archivo.
  * calc(v) debe devolver { salidas: {...}, cumple: 'SI'|'NO'|'PENDIENTE'|'N/A', detalle: '...' }
  */
 var APP_CONFIG = (function () {
@@ -62,9 +63,246 @@ var APP_CONFIG = (function () {
     return tm <= 125 ? 'Descanso' : tm <= 235 ? 'Ligero' : tm <= 360 ? 'Moderado' : tm <= 465 ? 'Pesado' : 'Muy pesado';
   }
 
+  /* ===================== AMBIENTE – AIRE ===================== */
+  var VM25 = 24.45, VM0 = 22.4;                 // L/mol: 25 °C/1 atm (calidad de aire) y 0 °C/1 atm (emisión) – Dec. 1074/18 Apéndice I
+  var OTRO = 'Otro (cargar nombre y PM)';
+  function fmtN(x) {
+    if (x === null || x === undefined || !isFinite(x)) return '—';
+    var a = Math.abs(x), d = a >= 100 ? 1 : a >= 1 ? 2 : a >= 0.01 ? 4 : 6;
+    return String(r(x, d)).replace('.', ',');
+  }
+  function avg(arr, k) { var s = 0, n = 0; arr.forEach(function (it) { var x = num(it[k]); if (x !== null) { s += x; n++; } }); return n ? s / n : null; }
+  function paramInfo(it) {
+    var p = NORMAS.BY_LABEL[it.parametro] || { key: 'Otro', label: it.parametro || '', pm: null };
+    var otro = p.key === 'Otro';
+    return { key: p.key, nombre: otro ? (it.nombre_otro || 'Otro') : p.label, pm: otro ? num(it.pm_otro) : p.pm, otro: otro };
+  }
+  /** Estado global: NO si hay alguna excedencia; PENDIENTE si falta algo; SI si todo lo evaluado cumple; N/A si nada tiene valor de comparación. */
+  function consolidar(filas) {
+    var est = filas.map(function (f) { return f.estado; });
+    if (est.indexOf('NO') >= 0) return 'NO';
+    if (est.indexOf('PENDIENTE') >= 0) return 'PENDIENTE';
+    if (est.indexOf('SI') >= 0) return 'SI';
+    return 'N/A';
+  }
+  function lineaFila(f) {
+    return f.parametro + (f.periodo ? ' (' + f.periodo + ')' : '') + ': ' + f.resultado_txt +
+      (f.limite_txt ? ' vs ' + f.limite_txt + (f.pct !== null ? ' (' + fmtN(f.pct) + ' %)' : '') : '') + ' → ' + f.estado + (f.obs ? ' – ' + f.obs : '');
+  }
+
+  function evalCalidadAire(v) {
+    var jur = NORMAS.jurKey(v.jurisdiccion);
+    if (!jur) return { salidas: {}, cumple: 'PENDIENTE', detalle: 'Seleccioná la jurisdicción', filas: [] };
+    var etIx = jur === 'PBA' ? NORMAS.ETAPAS.PBA.indexOf(v.etapa_pba) : jur === 'CABA' ? NORMAS.ETAPAS.CABA.indexOf(v.etapa_caba) : null;
+    if (etIx !== null && etIx < 0) return { salidas: {}, cumple: 'PENDIENTE', detalle: 'Seleccioná la etapa', filas: [] };
+    var T = num(v.temp_c), P = num(v.presion_hpa);
+    var corregir = String(v.condicion_res || '').indexOf('condiciones de muestreo') >= 0;
+    var etapaTxt = jur === 'PBA' ? ' – ' + v.etapa_pba : jur === 'CABA' ? ' – ' + v.etapa_caba : '';
+
+    var filas = (v.parametros || []).filter(function (it) { return it.parametro; }).map(function (it) {
+      var pi = paramInfo(it), x = num(it.valor), u = it.unidad || '', ld = it.menor_ld === 'SI';
+      var f = { parametro: pi.nombre, clave: pi.key, periodo: it.periodo || '', ubicacion: v.ubicacion || '', resultado: x, menor_ld: ld,
+                unidad: u, ug25: null, limite: null, unidad_limite: '', tabla: '', tipo: '', pauta: '', pct: null, estado: 'PENDIENTE', obs: '',
+                id_muestra: it.id_muestra || '', metodo: it.metodo || '', modo: it.modo || '' };
+      f.resultado_txt = x === null ? 'pendiente' : (ld ? '< ' : '') + fmtN(x) + ' ' + u;
+      if (x === null) { f.obs = 'Pendiente resultado'; return f; }
+
+      // Resultado a 25 °C y 1 atm (µg/m³) y como fracción en volumen (ppb)
+      var ug = null, ppb = null, notas = [];
+      if (u === 'µg/m³' || u === 'mg/m³') {
+        ug = u === 'mg/m³' ? x * 1000 : x;
+        if (corregir) {
+          if (T === null || P === null) { f.obs = 'Faltan T y P para referir a 25 °C y 1 atm'; return f; }
+          ug = ug * (1013.25 / P) * ((T + 273.15) / 298.15);
+          notas.push('referido a 25 °C/1 atm con ' + fmtN(T) + ' °C y ' + fmtN(P) + ' hPa');
+        }
+        if (pi.pm) ppb = ug * VM25 / pi.pm;
+      } else if (u === 'ppm' || u === 'ppb') {
+        ppb = u === 'ppm' ? x * 1000 : x;
+        if (pi.pm) ug = ppb * pi.pm / VM25;
+      }
+      f.ug25 = ug === null ? null : r(ug, 4);
+
+      // Valor de comparación
+      var lim = null;
+      if (pi.otro) {
+        var lo = num(it.lim_otro);
+        if (lo !== null) lim = { ug: lo, ppb: null, unidad: 'µg/m³', tabla: it.ref_otro || 'Valor de referencia cargado', tipo: 'Referencia', pauta: '' };
+      } else {
+        lim = NORMAS.buscarCA(jur, pi.key, f.periodo, etIx)[0] || null;
+      }
+      if (!lim) {
+        var disp = pi.otro ? [] : NORMAS.periodosCA(jur, pi.key);
+        f.estado = 'N/A';
+        f.obs = disp.length ? 'Sin valor para ' + f.periodo + ' (la norma fija: ' + disp.join(', ') + ')'
+              : 'Sin valor norma en la jurisdicción seleccionada';
+        return f;
+      }
+      f.tabla = lim.tabla + (lim.tabla.indexOf('Tabla A') >= 0 || lim.tabla.indexOf('68/APrA') >= 0 ? etapaTxt : '');
+      f.tipo = lim.tipo; f.pauta = lim.pauta;
+
+      var val, lv, ul;
+      if (lim.unidad === 'mg/cm²') {
+        if (u !== 'mg/cm²') { f.obs = 'Cargar el resultado en mg/cm²'; return f; }
+        val = x; lv = lim.ug; ul = 'mg/cm²';
+      } else if ((u === 'ppm' || u === 'ppb') && lim.ppb !== null) {
+        val = x; lv = u === 'ppm' ? lim.ppb / 1000 : lim.ppb; ul = u;
+      } else {
+        if (u === 'mg/cm²') { f.obs = 'Unidad no comparable con el valor norma'; return f; }
+        if (ug === null) { f.obs = 'Falta el peso molecular para convertir ' + u + ' a µg/m³'; return f; }
+        val = ug; lv = lim.ug; ul = 'µg/m³';
+        if (u !== 'µg/m³' || corregir) notas.unshift('= ' + fmtN(ug) + ' µg/m³');
+      }
+      f.limite = lv; f.unidad_limite = ul;
+      f.limite_txt = fmtN(lv) + ' ' + ul + ' [' + f.tabla + ']';
+      f.pct = lv > 0 ? r(val / lv * 100, 1) : null;
+      if (ld) {
+        if (val <= lv) { f.estado = 'SI'; notas.push('< LD y LD ≤ valor de comparación'); }
+        else { f.estado = 'PENDIENTE'; notas.push('LD mayor que el valor de comparación: no concluyente'); }
+        f.pct = null;
+      } else {
+        f.estado = val <= lv ? 'SI' : 'NO';
+      }
+      if (f.tipo.indexOf('guía') >= 0 || f.tipo === 'Referencia') notas.push(f.tipo.toLowerCase());
+      f.obs = notas.join('; ');
+      return f;
+    });
+
+    var n = filas.filter(function (f) { return f.estado === 'SI' || f.estado === 'NO'; }).length;
+    var exc = filas.filter(function (f) { return f.estado === 'NO'; }).length;
+    return { salidas: { n_param: n, n_exc: exc }, cumple: filas.length ? consolidar(filas) : 'PENDIENTE',
+             detalle: filas.map(lineaFila).join(' | '), filas: filas };
+  }
+
+  function evalEmisiones(v) {
+    var jur = NORMAS.jurKey(v.jurisdiccion);
+    var o = {}, notas = [], filas = [];
+    var lect = v.lecturas || [], P = num(v.presion_hpa);
+    var A = v.forma === 'Rectangular' ? (num(v.lado_a_m) !== null && num(v.lado_b_m) !== null ? num(v.lado_a_m) * num(v.lado_b_m) : null)
+          : (num(v.diametro_m) !== null ? Math.PI * Math.pow(num(v.diametro_m), 2) / 4 : null);
+    var vm = avg(lect, 'vel'), tg = avg(lect, 'temp_gas'), o2m = avg(lect, 'o2');
+    o.area_m2 = r(A, 4); o.vel_media = r(vm, 2); o.temp_gas_media = r(tg, 1); o.o2_medio = r(o2m, 1);
+
+    var Qn = null;                                           // Nm³/s (0 °C, 1 atm), base seca si hay humedad
+    if (A !== null && vm !== null && tg !== null && P !== null) {
+      var Q = vm * A, Ts = tg + 273.15;
+      Qn = Q * (273.15 / Ts) * (P / 1013.25);
+      var H = num(v.humedad_gas);
+      if (H !== null) { Qn = Qn * (1 - H / 100); notas.push('Caudal en base seca (humedad ' + fmtN(H) + ' %)'); }
+      else notas.push('Caudal en base húmeda (sin dato de humedad): tasa másica conservadora');
+      o.caudal_m3s = r(Q, 3); o.caudal_nm3h = r(Qn * 3600, 1);
+    } else {
+      notas.push('Faltan sección, velocidad, temperatura o presión para el caudal');
+    }
+    var Ts_ = tg !== null ? tg + 273.15 : null;
+    var o2ref = num(v.o2_ref), fO2 = (o2ref !== null && o2m !== null && o2m < 21) ? (21 - o2ref) / (21 - o2m) : null;
+    if (o2ref !== null && fO2 === null) notas.push('O₂ de referencia cargado pero sin O₂ medido: sin corrección');
+
+    function compararEmision(f, key, cmp, limPerm) {
+      // cmp: concentración comparable con el límite (corregida por O₂ si corresponde); tasa en mg/s
+      if (limPerm !== null) {
+        f.limite = limPerm; f.unidad_limite = 'mg/Nm³'; f.tabla = 'Límite autorizado (LEGA/DISPO/permiso)';
+        f.limite_txt = fmtN(limPerm) + ' mg/Nm³ [permiso]';
+        f.pct = limPerm > 0 ? r(cmp / limPerm * 100, 1) : null;
+        f.estado = f.menor_ld ? (cmp <= limPerm ? 'SI' : 'PENDIENTE') : (cmp <= limPerm ? 'SI' : 'NO');
+        if (f.menor_ld) f.pct = null;
+        return;
+      }
+      if (jur === 'NAC' && NORMAS.NAC_EM[key]) {
+        var e = NORMAS.NAC_EM[key];
+        if (f.tasa_mgs === null) { f.estado = 'PENDIENTE'; f.obs = 'Falta caudal para la tasa másica'; return; }
+        f.limite = e.chimenea30; f.unidad_limite = 'mg/s'; f.tabla = e.t + ' (chimenea 30 m, referencia)';
+        f.limite_txt = fmtN(e.chimenea30) + ' mg/s [' + f.tabla + ']';
+        f.pct = r(f.tasa_mgs / e.chimenea30 * 100, 2);
+        f.estado = f.tasa_mgs <= e.chimenea30 ? 'SI' : 'NO';
+        f.obs = (f.obs ? f.obs + '; ' : '') + 'válido para chimenea de 30 m, 130 °C y 144 m³/s: si las condiciones difieren, la autoridad exige recalcular';
+        return;
+      }
+      f.estado = 'N/A';
+      f.obs = (f.obs ? f.obs + '; ' : '') + (jur === 'PBA' ? 'Dec. 1074/18 sin valor norma de emisión: evaluar por dispersión (Res. 559/19)'
+        : jur === 'CABA' ? 'LEFs no fijados (Dec. 198/06 art. 4): evaluar contra calidad de aire' : 'Sin estándar de emisión en Tabla 11');
+    }
+    function fila(nombre, key, conc, concCmp, limPerm, extra) {
+      var tasa = (conc !== null && Qn !== null) ? conc * Qn : null;
+      var f = { parametro: nombre, clave: key, periodo: '', resultado: conc === null ? null : r(conc, 4), menor_ld: !!(extra && extra.ld), unidad: 'mg/Nm³',
+                conc_o2: concCmp !== conc ? r(concCmp, 3) : null, tasa_mgs: tasa === null ? null : r(tasa, 4),
+                tasa_kgh: tasa === null ? null : r(tasa * 3.6e-3, 5), caudal_nm3h: o.caudal_nm3h === undefined ? null : o.caudal_nm3h,
+                limite: null, unidad_limite: '', tabla: '', pct: null, estado: 'PENDIENTE', obs: (extra && extra.obs) || '',
+                id_muestra: (extra && extra.id_muestra) || '', metodo: (extra && extra.metodo) || '', protocolo: (extra && extra.protocolo) || '' };
+      f.resultado_txt = conc === null ? 'pendiente' : (f.menor_ld ? '< ' : '') + fmtN(conc) + ' mg/Nm³' +
+        (f.conc_o2 !== null ? ' (' + fmtN(f.conc_o2) + ' al ' + fmtN(o2ref) + ' % O₂)' : '') + (tasa !== null ? ' · ' + fmtN(tasa) + ' mg/s' : '');
+      if (conc === null) { f.obs = 'Pendiente resultado'; return f; }
+      compararEmision(f, key, concCmp, limPerm);
+      return f;
+    }
+
+    // Gases de combustión (analizador, base seca, ppm → mg/Nm³ con 22,4 L/mol)
+    [['co', 'CO', 'CO – Monóxido de carbono', 'lim_co'], ['nox', 'NOx', 'NOx (expresado como NO₂)', 'lim_nox'], ['so2', 'SO2', 'SO₂ – Dióxido de azufre', 'lim_so2']].forEach(function (g) {
+      var ppm = avg(lect, g[0]);
+      if (ppm === null) return;
+      var pm = NORMAS.BY_KEY[g[1]].pm, c = ppm * pm / VM0, cc = fO2 !== null ? c * fO2 : c;
+      o[g[0] + '_mgnm3'] = r(c, 2);
+      o[g[0] + '_mgs'] = Qn !== null ? r(c * Qn, 3) : null;
+      filas.push(fila(g[2], g[1], c, cc, num(v[g[3]]), { obs: 'Analizador: ' + fmtN(ppm) + ' ppm promedio', metodo: 'Analizador de gases de combustión' }));
+    });
+
+    // Analitos de laboratorio
+    (v.analitos || []).forEach(function (it) {
+      if (!it.parametro) return;
+      var pi = paramInfo(it), x = num(it.valor), u = it.unidad || '', c = null, obs = '';
+      if (x !== null) {
+        if (u === 'mg/Nm³') c = x;
+        else if (u === 'µg/Nm³') c = x / 1000;
+        else if (u === 'ppm') { if (pi.pm) c = x * pi.pm / VM0; else obs = 'Falta el peso molecular para pasar ppm a mg/Nm³'; }
+        else if (u.indexOf('conducto') >= 0) {
+          if (Ts_ !== null && P !== null) { c = x * (Ts_ / 273.15) * (1013.25 / P); obs = 'Normalizado de ' + fmtN(x) + ' mg/m³ a 0 °C y 1 atm'; }
+          else obs = 'Faltan T de gases y presión para normalizar';
+        }
+      }
+      var f = fila(pi.nombre, pi.key, c, c, num(it.lim_permiso), { ld: it.menor_ld === 'SI', obs: obs, id_muestra: it.id_muestra, metodo: it.metodo, protocolo: it.protocolo });
+      if (x !== null && c === null) { f.estado = 'PENDIENTE'; f.obs = obs; }
+      if (f.menor_ld && c !== null) f.obs = (f.obs ? f.obs + '; ' : '') + 'tasa calculada con el LD (conservador)';
+      filas.push(f);
+    });
+
+    // Opacidad y Ringelmann – Dec. 1074/18 Anexo IV (PBA)
+    var op = num(v.opacidad), rg = v.ringelmann === '' || v.ringelmann === undefined ? null : Number(v.ringelmann);
+    if (op !== null) {
+      var fo = { parametro: 'Opacidad', clave: 'opacidad', resultado: op, unidad: '%', resultado_txt: fmtN(op) + ' %', limite: null, pct: null, obs: '', estado: 'N/A' };
+      if (jur === 'PBA') { fo.limite = 20; fo.unidad_limite = '%'; fo.tabla = 'Dec. 1074/18 Anexo IV'; fo.limite_txt = '< 20 % [Dec. 1074/18 Anexo IV]'; fo.estado = op < 20 ? 'SI' : 'NO'; }
+      else fo.obs = 'Informativo: sin criterio de opacidad para fuentes fijas en la jurisdicción seleccionada';
+      filas.push(fo);
+    }
+    if (rg !== null && !isNaN(rg)) {
+      var fr = { parametro: 'Escala de Ringelmann', clave: 'ringelmann', resultado: rg, unidad: 'N°', resultado_txt: 'N° ' + rg, limite: null, pct: null, obs: '', estado: 'N/A' };
+      if (jur === 'PBA') {
+        var perm = NORMAS.RINGELMANN_1H[rg], mins = num(v.ringelmann_min);
+        fr.tabla = 'Dec. 1074/18 Anexo IV';
+        if (perm === Infinity) { fr.estado = 'SI'; fr.limite_txt = 'N° 0 y 1 sin restricción'; }
+        else {
+          fr.limite = perm; fr.unidad_limite = 'min/h'; fr.limite_txt = perm + ' min por hora de observación [Anexo IV]';
+          if (mins === null) { fr.estado = 'PENDIENTE'; fr.obs = 'Cargar los minutos observados con ese número'; }
+          else { fr.estado = mins <= perm ? 'SI' : 'NO'; fr.resultado_txt += ' durante ' + fmtN(mins) + ' min'; }
+        }
+      } else fr.obs = 'Informativo: la escala de Ringelmann del Dec. 1074/18 es de PBA';
+      filas.push(fr);
+    }
+
+    // Aptitud del conducto (observaciones, no cambia el resultado)
+    var apt = [];
+    if (v.sombrerete === 'SI') apt.push('descarga con sombrerete u obstáculo');
+    if (num(v.otm_mm) !== null && num(v.otm_mm) < 100) apt.push('OTM menor a 100 mm');
+    if (v.acceso === 'NO') apt.push('sin acceso o plataforma seguros');
+    if (apt.length) notas.push('Conducto a adecuar (' + (jur === 'CABA' ? 'Dec. 198/06 art. 23' : 'Dec. 1074/18 art. 13 y Res. 559/19 Anexo IV') + '): ' + apt.join(', '));
+
+    var cumple = filas.length ? consolidar(filas) : 'PENDIENTE';
+    return { salidas: o, cumple: cumple, detalle: filas.map(lineaFila).concat(notas).join(' | '), filas: filas, notas: notas };
+  }
+
   return {
-    version: '1.1.0',
+    version: '1.2.0',
     visible: visible,
+    normas: NORMAS,
 
     comunes: [
       { id: 'cliente', label: 'Cliente / Empresa', type: 'text', required: true, list: 'clientes' },
@@ -81,7 +319,7 @@ var APP_CONFIG = (function () {
 
     tipos: {
       ruido: {
-        nombre: 'Ruido laboral', hoja: 'Ruido', norma: 'Res. MTEySS 295/03 Anexo V – Res. SRT 85/12',
+        nombre: 'Ruido laboral', area: 'Higiene y Seguridad', hoja: 'Ruido', norma: 'Res. MTEySS 295/03 Anexo V – Res. SRT 85/12',
         campos: [
           { id: 'puesto', label: 'Puesto / Tarea', type: 'text', required: true },
           { id: 'tipo_ruido', label: 'Tipo de ruido', type: 'select', options: ['Continuo', 'Intermitente', 'Impulsivo / de impacto'], required: true },
@@ -130,7 +368,7 @@ var APP_CONFIG = (function () {
       },
 
       iluminacion: {
-        nombre: 'Iluminación', hoja: 'Iluminacion', norma: 'Res. SRT 84/12 – Dec. 351/79 Anexo IV',
+        nombre: 'Iluminación', area: 'Higiene y Seguridad', hoja: 'Iluminacion', norma: 'Res. SRT 84/12 – Dec. 351/79 Anexo IV',
         campos: [
           { id: 'puesto', label: 'Puesto / Tarea visual', type: 'text', required: true },
           { id: 'tipo_ilum', label: 'Tipo de iluminación', type: 'select', options: ['Natural', 'Artificial', 'Mixta'], required: true },
@@ -153,7 +391,7 @@ var APP_CONFIG = (function () {
       },
 
       carga_termica: {
-        nombre: 'Carga térmica – estrés por calor', hoja: 'CargaTermica', norma: 'Res. SRT 30/23 (Anexo II Dec. 351/79)',
+        nombre: 'Carga térmica – estrés por calor', area: 'Higiene y Seguridad', hoja: 'CargaTermica', norma: 'Res. SRT 30/23 (Anexo II Dec. 351/79)',
         campos: [
           { id: 'puesto', label: 'Puesto / Tarea / GHE', type: 'text', required: true, help: 'Si es un Grupo Homogéneo de Exposición, registrar los trabajadores en observaciones' },
           { id: 'hora', label: 'Hora cronológica analizada', type: 'text', required: true, help: 'Ej.: 13:00 a 14:00. Cada hora se evalúa por separado; no son acumulables' },
@@ -223,7 +461,7 @@ var APP_CONFIG = (function () {
       },
 
       contaminantes: {
-        nombre: 'Contaminantes químicos (Res. SRT 861/15)', hoja: 'Contaminantes', norma: 'Res. SRT 861/15 – Res. MTEySS 295/03 Anexo IV (Dec. 351/79 Anexo III)',
+        nombre: 'Contaminantes químicos (Res. SRT 861/15)', area: 'Higiene y Seguridad', hoja: 'Contaminantes', norma: 'Res. SRT 861/15 – Res. MTEySS 295/03 Anexo IV (Dec. 351/79 Anexo III)',
         campos: [
           { id: 'agente', label: 'Agente / Contaminante', type: 'text', required: true },
           { id: 'cas', label: 'N° CAS', type: 'text' },
@@ -315,7 +553,7 @@ var APP_CONFIG = (function () {
       },
 
       efluentes: {
-        nombre: 'Efluentes líquidos', hoja: 'Efluentes', norma: 'Según autoridad de aplicación / jurisdicción',
+        nombre: 'Efluentes líquidos', area: 'Ambiente', hoja: 'Efluentes', norma: 'Según autoridad de aplicación / jurisdicción',
         campos: [
           { id: 'punto_vuelco', label: 'Punto de vuelco / cámara', type: 'text', required: true },
           { id: 'receptor', label: 'Cuerpo receptor', type: 'select', options: ['Colectora cloacal', 'Conducto pluvial', 'Cuerpo de agua superficial', 'Absorción en suelo', 'Mar'], required: true },
@@ -343,29 +581,125 @@ var APP_CONFIG = (function () {
         }
       },
 
-      aire: {
-        nombre: 'Emisiones gaseosas / Calidad de aire', hoja: 'Aire', norma: 'Según jurisdicción',
+      calidad_aire: {
+        nombre: 'Calidad de aire (inmisión)', area: 'Ambiente', hoja: 'CalidadAire', norma: 'Dec. 1074/18 (PBA) · Res. 68/APrA/21 (CABA) · Dec. 831/93 (ref.)',
         campos: [
-          { id: 'tipo', label: 'Tipo de medición', type: 'select', options: ['Emisión – fuente fija (chimenea)', 'Calidad de aire (inmisión)'], required: true },
-          { id: 'fuente', label: 'Fuente / Conducto / Estación', type: 'text', required: true },
-          { id: 'parametro', label: 'Parámetro', type: 'text', required: true, help: 'CO, NOx, SO2, MP10, MP2.5, COV, etc.' },
-          { id: 'valor', label: 'Valor medido', type: 'number', required: true },
-          { id: 'unidad', label: 'Unidad', type: 'select', options: ['mg/Nm³', 'µg/m³', 'ppm', 'ppb', '%'], required: true },
-          { id: 'o2_ref', label: 'O₂ de referencia', unit: '%', type: 'number' },
-          { id: 'periodo', label: 'Período de promediado', type: 'text', help: '1 h, 8 h, 24 h, etc.' },
-          { id: 'limite', label: 'Valor límite / guía', type: 'number' },
-          { id: 'ref_norma', label: 'Norma de referencia', type: 'text' }
+          { id: 'jurisdiccion', label: 'Jurisdicción / norma de comparación', type: 'select', options: NORMAS.JUR_OPC, required: true },
+          { id: 'etapa_pba', label: 'Etapa Tabla A (Dec. 1074/18)', type: 'select', options: NORMAS.ETAPAS.PBA, required: true, showIf: { campo: 'jurisdiccion', eq: NORMAS.JUR.PBA },
+            help: 'La 3ª etapa es operativa desde los 4 años de publicado el decreto (sept. 2022), salvo prórroga otorgada para la zona.' },
+          { id: 'etapa_caba', label: 'Etapa (Res. 68/APrA/21)', type: 'select', options: NORMAS.ETAPAS.CABA, required: true, showIf: { campo: 'jurisdiccion', eq: NORMAS.JUR.CABA },
+            help: 'Etapas 1 a 3: un año calendario cada una desde la Res. 68/21 (BO 29/04/2021). Etapas 4 y 5: según el cronograma de la Comisión Asesora; verificar el vigente.' },
+          { id: 'ubicacion', label: 'Ubicación del punto', type: 'select', options: ['Barlovento', 'Sotavento', 'Perímetro del predio', 'Receptor sensible', 'Fondo / blanco', 'Otro'], required: true },
+          { id: 'coordenadas', label: 'Coordenadas del punto', type: 'text', help: 'Ej.: 34°39\'25.2"S 58°30\'03.8"W (además del GPS del equipo)' },
+          { id: 'temp_c', label: 'Temperatura ambiente', unit: '°C', type: 'number', min: -30, max: 60 },
+          { id: 'presion_hpa', label: 'Presión atmosférica', unit: 'hPa', type: 'number', min: 800, max: 1100 },
+          { id: 'hr', label: 'Humedad relativa', unit: '%', type: 'number', min: 0, max: 100 },
+          { id: 'viento_vel', label: 'Velocidad del viento', unit: 'km/h', type: 'number', min: 0 },
+          { id: 'viento_dir', label: 'Dirección del viento (de dónde viene)', type: 'text' },
+          { id: 'condicion_res', label: 'Los resultados en masa/volumen están…', type: 'select', required: true,
+            options: ['Referidos a 25 °C y 1 atm', 'En condiciones de muestreo (corregir con T y P)'],
+            help: 'Las normas fijan los valores a 25 °C y 1 atm. Si el resultado está a condiciones de campo, la app lo corrige con la T y la P cargadas.' },
+          { id: 'parametros', label: 'Parámetros medidos', type: 'group', min: 1, max: 40, itemLabel: 'Parámetro', campos: [
+            { id: 'parametro', label: 'Parámetro', type: 'select', options: NORMAS.PARAM_LABELS, required: true },
+            { id: 'nombre_otro', label: 'Nombre del parámetro', type: 'text', required: true, showIf: { campo: 'parametro', eq: 'Otro (cargar nombre y PM)' } },
+            { id: 'pm_otro', label: 'Peso molecular', unit: 'g/mol', type: 'number', min: 0, showIf: { campo: 'parametro', eq: 'Otro (cargar nombre y PM)' } },
+            { id: 'lim_otro', label: 'Valor de referencia', unit: 'µg/m³', type: 'number', min: 0, showIf: { campo: 'parametro', eq: 'Otro (cargar nombre y PM)' } },
+            { id: 'ref_otro', label: 'Norma / tabla del valor de referencia', type: 'text', showIf: { campo: 'parametro', eq: 'Otro (cargar nombre y PM)' } },
+            { id: 'periodo', label: 'Tiempo de muestreo / promedio', type: 'select', options: NORMAS.PERIODOS, required: true },
+            { id: 'modo', label: 'Origen del resultado', type: 'select', options: ['Lectura directa', 'Laboratorio'], required: true },
+            { id: 'valor', label: 'Resultado', type: 'number', min: 0, help: 'Vacío = pendiente de laboratorio' },
+            { id: 'menor_ld', label: '¿Resultado menor al límite de detección?', type: 'select', options: ['NO', 'SI'], help: 'Si es SI, cargar el LD como resultado' },
+            { id: 'unidad', label: 'Unidad', type: 'select', options: ['µg/m³', 'mg/m³', 'ppm', 'ppb', 'mg/cm²'], required: true },
+            { id: 'id_muestra', label: 'ID de muestra / N° CDC', type: 'text' },
+            { id: 'metodo', label: 'Método', type: 'text', help: 'Ej.: EPA 40 CFR 50 Ap. J, NIOSH 1501, celda electroquímica' },
+            { id: 'volumen_l', label: 'Volumen muestreado', unit: 'L', type: 'number', min: 0 },
+            { id: 'hora_inicio', label: 'Hora de inicio', type: 'text' },
+            { id: 'hora_fin', label: 'Hora de fin', type: 'text' }
+          ] }
         ],
-        salidas: [],
-        calc: function (v) {
-          var x = num(v.valor), lim = num(v.limite);
-          if (x === null || lim === null) return { salidas: {}, cumple: 'PENDIENTE', detalle: 'Falta valor o límite' };
-          return { salidas: {}, cumple: x <= lim ? 'SI' : 'NO', detalle: v.parametro + ' ' + x + ' ' + (v.unidad || '') + ' vs límite ' + lim };
-        }
+        salidas: [
+          { id: 'n_param', label: 'Parámetros evaluados' },
+          { id: 'n_exc', label: 'Excedencias' }
+        ],
+        calc: function (v) { return evalCalidadAire(v); }
+      },
+
+      emisiones: {
+        nombre: 'Emisiones gaseosas (fuente fija)', area: 'Ambiente', hoja: 'Emisiones', norma: 'Dec. 1074/18 y Res. 559/19 (PBA) · Dec. 198/06 (CABA) · Dec. 831/93 (ref.)',
+        campos: [
+          { id: 'jurisdiccion', label: 'Jurisdicción / norma de comparación', type: 'select', options: NORMAS.JUR_OPC, required: true },
+          { id: 'conducto', label: 'Conducto (ID)', type: 'text', required: true },
+          { id: 'fuente', label: 'Fuente / equipo asociado', type: 'text', required: true },
+          { id: 'combustible', label: 'Combustible', type: 'select', options: ['Gas natural', 'GLP', 'Gasoil', 'Fuel oil', 'Biomasa', 'Sin combustión (proceso)', 'Otro'] },
+          { id: 'horas_dia', label: 'Horas de operación por día', unit: 'h', type: 'number', min: 0, max: 24 },
+          { id: 'coordenadas', label: 'Coordenadas del conducto', type: 'text' },
+          { id: 'altura_m', label: 'Altura del conducto sobre el suelo', unit: 'm', type: 'number', min: 0 },
+          { id: 'forma', label: 'Sección del conducto', type: 'select', options: ['Circular', 'Rectangular'], required: true },
+          { id: 'diametro_m', label: 'Diámetro interno', unit: 'm', type: 'number', min: 0, required: true, showIf: { campo: 'forma', eq: 'Circular' } },
+          { id: 'lado_a_m', label: 'Lado A interno', unit: 'm', type: 'number', min: 0, required: true, showIf: { campo: 'forma', eq: 'Rectangular' } },
+          { id: 'lado_b_m', label: 'Lado B interno', unit: 'm', type: 'number', min: 0, required: true, showIf: { campo: 'forma', eq: 'Rectangular' } },
+          { id: 'otm_mm', label: 'Diámetro interno de los orificios de muestreo (OTM)', unit: 'mm', type: 'number', min: 0 },
+          { id: 'sombrerete', label: '¿Descarga con sombrerete u obstáculo?', type: 'select', options: ['NO', 'SI'] },
+          { id: 'acceso', label: '¿Acceso y plataforma seguros?', type: 'select', options: ['SI', 'NO'] },
+          { id: 'temp_amb_c', label: 'Temperatura ambiente', unit: '°C', type: 'number', min: -30, max: 60 },
+          { id: 'presion_hpa', label: 'Presión atmosférica', unit: 'hPa', type: 'number', min: 800, max: 1100, required: true },
+          { id: 'hr_amb', label: 'Humedad relativa ambiente', unit: '%', type: 'number', min: 0, max: 100 },
+          { id: 'viento', label: 'Viento (velocidad y dirección)', type: 'text' },
+          { id: 'lecturas', label: 'Lecturas en el conducto (Pitot / analizador)', type: 'group', min: 1, max: 30, itemLabel: 'Lectura',
+            help: 'Una fila por lectura. Los gases de combustión se cargan en ppm (base seca, como entrega el analizador).', campos: [
+            { id: 'hora', label: 'Hora', type: 'text' },
+            { id: 'vel', label: 'Velocidad de gases', unit: 'm/s', type: 'number', min: 0, required: true },
+            { id: 'temp_gas', label: 'Temperatura de gases', unit: '°C', type: 'number', min: -30, max: 1500, required: true },
+            { id: 'o2', label: 'O₂', unit: '%', type: 'number', min: 0, max: 21 },
+            { id: 'co', label: 'CO', unit: 'ppm', type: 'number', min: 0 },
+            { id: 'nox', label: 'NOx', unit: 'ppm', type: 'number', min: 0 },
+            { id: 'so2', label: 'SO₂', unit: 'ppm', type: 'number', min: 0 }
+          ] },
+          { id: 'humedad_gas', label: 'Humedad de los gases', unit: '%', type: 'number', min: 0, max: 99,
+            help: 'Si se carga, el caudal se pasa a base seca (Qn·(1 − H/100)). Si no, la tasa másica queda conservadora.' },
+          { id: 'o2_ref', label: 'O₂ de referencia para corregir CO/NOx/SO₂', unit: '%', type: 'number', min: 0, max: 20,
+            help: 'Solo si la licencia o el permiso fija límites a un O₂ de referencia. La tasa másica siempre usa la concentración real.' },
+          { id: 'lim_co', label: 'Límite autorizado CO (LEGA/DISPO/permiso)', unit: 'mg/Nm³', type: 'number', min: 0 },
+          { id: 'lim_nox', label: 'Límite autorizado NOx (LEGA/DISPO/permiso)', unit: 'mg/Nm³', type: 'number', min: 0 },
+          { id: 'lim_so2', label: 'Límite autorizado SO₂ (LEGA/DISPO/permiso)', unit: 'mg/Nm³', type: 'number', min: 0 },
+          { id: 'analitos', label: 'Analitos de laboratorio (isocinético, tubos, bolsas, etc.)', type: 'group', min: 0, max: 30, itemLabel: 'Analito', campos: [
+            { id: 'parametro', label: 'Parámetro', type: 'select', options: NORMAS.PARAM_LABELS, required: true },
+            { id: 'nombre_otro', label: 'Nombre del parámetro', type: 'text', required: true, showIf: { campo: 'parametro', eq: 'Otro (cargar nombre y PM)' } },
+            { id: 'pm_otro', label: 'Peso molecular', unit: 'g/mol', type: 'number', min: 0, showIf: { campo: 'parametro', eq: 'Otro (cargar nombre y PM)' } },
+            { id: 'valor', label: 'Resultado', type: 'number', min: 0, help: 'Vacío = pendiente de laboratorio' },
+            { id: 'menor_ld', label: '¿Resultado menor al límite de detección?', type: 'select', options: ['NO', 'SI'], help: 'Si es SI, cargar el LD (se usa el LD para la tasa: criterio conservador)' },
+            { id: 'unidad', label: 'Unidad', type: 'select', options: ['mg/Nm³', 'µg/Nm³', 'mg/m³ (condiciones de conducto)', 'ppm'], required: true },
+            { id: 'lim_permiso', label: 'Límite autorizado (LEGA/DISPO/permiso)', unit: 'mg/Nm³', type: 'number', min: 0 },
+            { id: 'id_muestra', label: 'ID de muestra', type: 'text' },
+            { id: 'metodo', label: 'Método', type: 'text', help: 'Ej.: EPA 201A, EPA EMC 0029, NIOSH 1501' },
+            { id: 'protocolo', label: 'N° de protocolo / CDC', type: 'text' },
+            { id: 'volumen_l', label: 'Volumen muestreado', unit: 'L', type: 'number', min: 0 },
+            { id: 'hora_inicio', label: 'Hora de inicio', type: 'text' },
+            { id: 'hora_fin', label: 'Hora de fin', type: 'text' }
+          ] },
+          { id: 'opacidad', label: 'Opacidad', unit: '%', type: 'number', min: 0, max: 100 },
+          { id: 'ringelmann', label: 'Escala de Ringelmann (máximo observado)', type: 'select', options: ['0', '1', '2', '3', '4', '5'] },
+          { id: 'ringelmann_min', label: 'Minutos con ese Ringelmann en 1 h de observación', unit: 'min', type: 'number', min: 0, max: 60 }
+        ],
+        salidas: [
+          { id: 'area_m2', label: 'Sección', unit: 'm²' },
+          { id: 'vel_media', label: 'Velocidad media', unit: 'm/s' },
+          { id: 'temp_gas_media', label: 'Temperatura media de gases', unit: '°C' },
+          { id: 'caudal_m3s', label: 'Caudal real', unit: 'm³/s' },
+          { id: 'caudal_nm3h', label: 'Caudal normalizado', unit: 'Nm³/h' },
+          { id: 'o2_medio', label: 'O₂ medio', unit: '%' },
+          { id: 'co_mgnm3', label: 'CO', unit: 'mg/Nm³' },
+          { id: 'nox_mgnm3', label: 'NOx como NO₂', unit: 'mg/Nm³' },
+          { id: 'so2_mgnm3', label: 'SO₂', unit: 'mg/Nm³' },
+          { id: 'co_mgs', label: 'Tasa CO', unit: 'mg/s' },
+          { id: 'nox_mgs', label: 'Tasa NOx', unit: 'mg/s' },
+          { id: 'so2_mgs', label: 'Tasa SO₂', unit: 'mg/s' }
+        ],
+        calc: function (v) { return evalEmisiones(v); }
       },
 
       puesta_tierra: {
-        nombre: 'Puesta a tierra', hoja: 'PuestaTierra', norma: 'Res. SRT 900/15 – AEA 90364',
+        nombre: 'Puesta a tierra', area: 'Higiene y Seguridad', hoja: 'PuestaTierra', norma: 'Res. SRT 900/15 – AEA 90364',
         campos: [
           { id: 'tablero', label: 'Tablero / Equipo / Jabalina', type: 'text', required: true },
           { id: 'esquema', label: 'Esquema de conexión a tierra', type: 'select', options: ['TT', 'TN-S', 'TN-C-S', 'IT', 'Otro'], required: true },
@@ -389,7 +723,7 @@ var APP_CONFIG = (function () {
       },
 
       otra: {
-        nombre: 'Otra medición', hoja: 'Otras', norma: '',
+        nombre: 'Otra medición', area: 'Otras', hoja: 'Otras', norma: '',
         campos: [
           { id: 'descripcion', label: 'Qué se midió', type: 'text', required: true },
           { id: 'valor', label: 'Valor', type: 'number' },
