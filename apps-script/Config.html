@@ -104,26 +104,80 @@ var APP_CONFIG = (function () {
       },
 
       contaminantes: {
-        nombre: 'Contaminantes químicos / Material particulado', hoja: 'Contaminantes', norma: 'Res. MTEySS 295/03 Anexo IV (CMP)',
+        nombre: 'Contaminantes químicos (Res. SRT 861/15)', hoja: 'Contaminantes', norma: 'Res. SRT 861/15 – Res. MTEySS 295/03 Anexo IV (CMP)',
         campos: [
           { id: 'agente', label: 'Agente / Contaminante', type: 'text', required: true },
           { id: 'cas', label: 'N° CAS', type: 'text' },
+          { id: 'pm', label: 'Peso molecular', unit: 'g/mol', type: 'number', min: 0, help: 'Necesario solo para convertir entre ppm y mg/m³' },
           { id: 'tipo_muestreo', label: 'Tipo de muestreo', type: 'select', options: ['Personal', 'Ambiental (área)'], required: true },
           { id: 'metodo', label: 'Método (NIOSH / OSHA / otro)', type: 'text' },
           { id: 'soporte', label: 'Soporte de captación', type: 'text', help: 'Filtro PVC, tubo carbón activado, etc.' },
           { id: 'id_muestra', label: 'ID de muestra / cadena de custodia', type: 'text', required: true },
+          { id: 'temp_c', label: 'Temperatura ambiente', unit: '°C', type: 'number', required: true, min: -40, max: 70 },
+          { id: 'presion_hpa', label: 'Presión atmosférica', unit: 'hPa', type: 'number', required: true, min: 500, max: 1100 },
           { id: 'caudal', label: 'Caudal', unit: 'L/min', type: 'number', required: true, min: 0 },
           { id: 't_muestreo', label: 'Tiempo de muestreo', unit: 'min', type: 'number', required: true, min: 0 },
-          { id: 'conc', label: 'Concentración (resultado laboratorio)', unit: 'mg/m³', type: 'number', min: 0, help: 'Dejar vacío si está pendiente de laboratorio' },
-          { id: 'cmp', label: 'CMP', unit: 'mg/m³', type: 'number', min: 0 },
-          { id: 'cmp_cpt', label: 'CMP-CPT', unit: 'mg/m³', type: 'number', min: 0 }
+          { id: 't_exposicion', label: 'Tiempo de exposición en la jornada', unit: 'min', type: 'number', required: true, min: 1, max: 1380,
+            help: '480 = jornada de 8 h. Si es mayor a 480 min se corrige el CMP (Res. 295/03, jornadas no habituales).' },
+          { id: 'conc', label: 'Concentración (resultado laboratorio)', type: 'number', min: 0, help: 'Dejar vacío si está pendiente de laboratorio' },
+          { id: 'unidad_conc', label: 'Unidad de la concentración', type: 'select', options: ['mg/m³', 'ppm'], required: true },
+          { id: 'cmp', label: 'CMP', type: 'number', min: 0 },
+          { id: 'cmp_cpt', label: 'CMP-CPT', type: 'number', min: 0, help: 'No se corrige por jornada' },
+          { id: 'unidad_cmp', label: 'Unidad del CMP', type: 'select', options: ['mg/m³', 'ppm'], required: true }
         ],
-        salidas: [{ id: 'volumen', label: 'Volumen muestreado', unit: 'L' }],
+        salidas: [
+          { id: 'temp_k', label: 'Temperatura', unit: 'K' },
+          { id: 'presion_mmhg', label: 'Presión', unit: 'mmHg' },
+          { id: 'vm', label: 'Volumen molar en condiciones de muestreo', unit: 'L/mol' },
+          { id: 'volumen', label: 'Volumen muestreado', unit: 'L' },
+          { id: 'volumen_ref', label: 'Volumen a 25 °C y 760 mmHg', unit: 'L' },
+          { id: 'fr', label: 'Factor de reducción por jornada (FR)' },
+          { id: 'cmp_corr', label: 'CMP corregido por jornada' },
+          { id: 'conc_eval', label: 'Concentración en unidad del CMP' },
+          { id: 'pct_cmp', label: 'Concentración / CMP corregido', unit: '%' }
+        ],
         calc: function (v) {
-          var q = num(v.caudal), t = num(v.t_muestreo), c = num(v.conc), cmp = num(v.cmp);
-          var vol = (q !== null && t !== null) ? r(q * t, 1) : null;
-          if (c === null || cmp === null) return { salidas: { volumen: vol }, cumple: 'PENDIENTE', detalle: 'Pendiente resultado de laboratorio o CMP' };
-          return { salidas: { volumen: vol }, cumple: c <= cmp ? 'SI' : 'NO', detalle: 'C = ' + c + ' mg/m³ vs CMP ' + cmp + ' mg/m³ (' + r(c / cmp * 100, 0) + '%)' };
+          var R = 62.3637;                                   // L·mmHg/(mol·K)
+          var tc = num(v.temp_c), hpa = num(v.presion_hpa), pm = num(v.pm);
+          var q = num(v.caudal), tm = num(v.t_muestreo), te = num(v.t_exposicion);
+          var c = num(v.conc), cmp = num(v.cmp);
+          var o = {}, notas = [];
+
+          var tk = tc !== null ? tc + 273.15 : null;
+          var mmhg = hpa !== null ? hpa * 0.750062 : null;     // 1 hPa = 0,750062 mmHg
+          var vm = (tk !== null && mmhg) ? R * tk / mmhg : null;
+          o.temp_k = r(tk, 2); o.presion_mmhg = r(mmhg, 1); o.vm = r(vm, 2);
+
+          var vol = (q !== null && tm !== null) ? q * tm : null;
+          o.volumen = r(vol, 1);
+          o.volumen_ref = (vol !== null && tk !== null && mmhg) ? r(vol * (mmhg / 760) * (298.15 / tk), 1) : null;
+
+          // Jornadas no habituales (modelo Brief & Scala): FR = (8/h)·(24−h)/16; no se aplica a jornadas ≤ 8 h
+          var fr = null;
+          if (te !== null) {
+            var h = te / 60;
+            fr = h > 8 ? (8 / h) * ((24 - h) / 16) : 1;
+            if (h > 8) notas.push('Jornada de ' + r(h, 2) + ' h: FR ' + r(fr, 3));
+          }
+          o.fr = r(fr, 3);
+          var cmpCorr = (cmp !== null && fr !== null) ? cmp * fr : null;
+          o.cmp_corr = r(cmpCorr, 4);
+
+          if (tm !== null && te !== null && te > 0 && tm < 0.7 * te) notas.push('El muestreo cubre ' + r(tm / te * 100, 0) + '% de la exposición: verificar representatividad');
+
+          if (c === null || cmpCorr === null) {
+            return { salidas: o, cumple: 'PENDIENTE', detalle: ['Pendiente resultado de laboratorio o CMP'].concat(notas).join('. ') };
+          }
+          var uc = v.unidad_conc || 'mg/m³', ucmp = v.unidad_cmp || 'mg/m³', ce = c;
+          if (uc !== ucmp) {
+            if (pm === null || vm === null) return { salidas: o, cumple: 'PENDIENTE', detalle: 'Unidades distintas: cargar peso molecular, temperatura y presión para convertir' };
+            ce = uc === 'mg/m³' ? c * vm / pm : c * pm / vm;   // ppm = mg/m³ · Vm / PM
+            notas.push('Convertido ' + c + ' ' + uc + ' → ' + r(ce, 4) + ' ' + ucmp + ' (Vm ' + r(vm, 2) + ' L/mol)');
+          }
+          o.conc_eval = r(ce, 4);
+          o.pct_cmp = cmpCorr > 0 ? r(ce / cmpCorr * 100, 1) : null;
+          var det = 'C = ' + r(ce, 4) + ' ' + ucmp + ' vs CMP corregido ' + r(cmpCorr, 4) + ' ' + ucmp + ' (' + o.pct_cmp + '%)';
+          return { salidas: o, cumple: ce <= cmpCorr ? 'SI' : 'NO', detalle: [det].concat(notas).join('. ') };
         }
       },
 
