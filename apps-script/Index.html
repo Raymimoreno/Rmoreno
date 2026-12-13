@@ -226,7 +226,7 @@ function fieldHtml(f, scope) {
   var lbl = '<label for="' + id + '">' + esc(f.label) + (f.unit ? ' (' + esc(f.unit) + ')' : '') + req + '</label>';
   var a = ' id="' + id + '" data-f="' + f.id + '"';
   var input;
-  if (f.type === 'select') input = '<select' + a + '><option value="">— Seleccionar —</option>' + f.options.map(function (o) { return '<option>' + esc(o) + '</option>'; }).join('') + '</select>';
+  if (f.type === 'select') input = '<select' + a + '><option value="">— Seleccionar —</option>' + f.options.map(function (o) { return '<option' + (f.def === o ? ' selected' : '') + '>' + esc(o) + '</option>'; }).join('') + '</select>';
   else if (f.type === 'textarea') input = '<textarea' + a + '></textarea>';
   else if (f.type === 'number') input = '<input' + a + ' type="number" step="any" inputmode="decimal"' + (f.min !== undefined ? ' min="' + f.min + '"' : '') + (f.max !== undefined ? ' max="' + f.max + '"' : '') + '>';
   else if (f.type === 'date') input = '<input' + a + ' type="date">';

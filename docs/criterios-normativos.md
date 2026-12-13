@@ -134,7 +134,7 @@ Valores en `apps-script/Normas.html`, transcriptos de los textos oficiales del D
 
 1. **Etapa vigente**
    - PBA: por defecto el técnico elige; la 3ª etapa es operativa desde sept. 2022, salvo prórroga zonal.
-   - CABA: no sé si la Comisión Asesora fijó el cronograma de las etapas 4 y 5; verificarlo antes de usarlas.
+   - CABA: **definido, 5ª etapa** (criterio del usuario y de los modelos de informe de Sí Consultores). La app la preselecciona; el técnico puede cambiarla. Pendiente: confirmar si la Comisión Asesora fijó el cronograma de las etapas 4 y 5. Si no lo fijó, el informe debe decir que se compara con la 5ª etapa como criterio conservador y no como exigencia vigente.
 2. **Ley 20.284**: falta el texto para cargar su Anexo II.
 3. **CABA, art. 3 del Dec. 198/06**: menciona valores de corto plazo de la Ordenanza 39.025 para fuentes puntuales; no están cargados.
 4. **Dec. 1074/18, Tabla C**: falta la "fracción carbonosa" (0,1 mg/cm³, 24 h). La unidad es atípica y no se cargó.
