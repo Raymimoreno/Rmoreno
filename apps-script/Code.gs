@@ -289,24 +289,9 @@ function submit_(s, rec) {
   if (!sh) throw appErr_('SETUP', 'Falta la hoja ' + t.hoja + ': ejecutá setup()');
   if (idExists_(sh, rec.id)) return { id: rec.id, duplicado: true };   // reenvío desde la cola offline
 
-  var v = {};
-  var errores = [];
-  function take(f, src) {
-    var x = src ? src[f.id] : undefined;
-    if (x === undefined || x === null) x = '';
-    x = String(x).trim();
-    if (f.type === 'number' && x !== '') {
-      var n = Number(x.replace(',', '.'));
-      if (isNaN(n)) errores.push(f.label + ': no es un número');
-      else if ((f.min !== undefined && n < f.min) || (f.max !== undefined && n > f.max)) errores.push(f.label + ': fuera de rango');
-      x = n;
-    }
-    if (f.type === 'select' && x !== '' && f.options.indexOf(x) < 0) errores.push(f.label + ': opción inválida');
-    if (f.required && x === '') errores.push(f.label + ': obligatorio');
-    v[f.id] = x;
-  }
-  c.comunes.forEach(function (f) { take(f, rec.comunes); });
-  t.campos.forEach(function (f) { take(f, rec.campos); });
+  var v = {}, errores = [];
+  takeFields_(c.comunes, rec.comunes, v, errores, '');
+  takeFields_(t.campos, rec.campos, v, errores, '');
   if (errores.length) throw appErr_('VALIDATION', errores.join(' | '));
 
   var res = t.calc(v) || {};
@@ -335,6 +320,35 @@ function submit_(s, rec) {
   }
   audit_(s.u, 'alta_medicion', t.hoja + ' ' + rec.id);
   return { id: rec.id, cumple: res.cumple, detalle: res.detalle, fotos: links.length };
+}
+
+/** Valida y normaliza campos (incluye grupos repetibles y campos condicionales). */
+function takeFields_(fields, src, out, errores, pref) {
+  src = src || {};
+  fields.forEach(function (f) {
+    if (!cfg_().visible(f, src)) { out[f.id] = f.type === 'group' ? [] : ''; return; }
+    if (f.type === 'group') {
+      var arr = Array.isArray(src[f.id]) ? src[f.id] : [];
+      if (arr.length < (f.min || 0)) errores.push(pref + f.label + ': mínimo ' + f.min);
+      if (f.max && arr.length > f.max) errores.push(pref + f.label + ': máximo ' + f.max);
+      out[f.id] = arr.slice(0, f.max || 50).map(function (it, i) {
+        var o = {}; takeFields_(f.campos, it, o, errores, pref + (f.itemLabel || 'Ítem') + ' ' + (i + 1) + ' – '); return o;
+      });
+      return;
+    }
+    var x = src[f.id];
+    if (x === undefined || x === null) x = '';
+    x = String(x).trim();
+    if (f.type === 'number' && x !== '') {
+      var n = Number(x.replace(',', '.'));
+      if (isNaN(n)) errores.push(pref + f.label + ': no es un número');
+      else if ((f.min !== undefined && n < f.min) || (f.max !== undefined && n > f.max)) errores.push(pref + f.label + ': fuera de rango');
+      x = n;
+    }
+    if (f.type === 'select' && x !== '' && f.options.indexOf(x) < 0) errores.push(pref + f.label + ': opción inválida');
+    if (f.required && x === '') errores.push(pref + f.label + ': obligatorio');
+    out[f.id] = x;
+  });
 }
 
 function idExists_(sh, id) {
@@ -396,6 +410,12 @@ function list_(s, p) {
 /* ======================= Utilidades ======================= */
 
 function toCell_(f, x) {
+  if (f.type === 'group') {
+    return (x || []).map(function (it, i) {
+      return (i + 1) + ') ' + f.campos.filter(function (sf) { return it[sf.id] !== '' && it[sf.id] !== undefined; })
+        .map(function (sf) { return sf.label + ': ' + it[sf.id] + (sf.unit ? ' ' + sf.unit : ''); }).join('; ');
+    }).join('\n');
+  }
   if (x === '' || x === null || x === undefined) return '';
   if (f.type === 'date') { var d = new Date(String(x) + 'T00:00:00'); return isNaN(d) ? x : d; }
   if (f.type === 'datetime') { var dt = new Date(String(x)); return isNaN(dt) ? x : dt; }

@@ -12,8 +12,59 @@ var APP_CONFIG = (function () {
   function num(x) { return (x === '' || x === null || x === undefined || isNaN(Number(x))) ? null : Number(x); }
   function r(x, d) { if (x === null || !isFinite(x)) return null; var k = Math.pow(10, d || 0); return Math.round(x * k) / k; }
 
+  /** Un campo con showIf solo se muestra/valida si otro campo del mismo ámbito tiene el valor indicado. */
+  function visible(f, ctx) {
+    if (!f.showIf) return true;
+    var val = ctx ? ctx[f.showIf.campo] : undefined;
+    return [].concat(f.showIf.eq).indexOf(val) >= 0;
+  }
+  function wavg(items, key, wkey) {
+    var sw = 0, s = 0;
+    items.forEach(function (it) { var w = it[wkey], x = it[key]; if (w > 0 && x !== null && isFinite(x)) { sw += w; s += w * x; } });
+    return sw > 0 ? s / sw : null;
+  }
+
+  // Res. SRT 30/23 – Tabla 1 (VAR), Tabla 2 (TM por parte del cuerpo, sentado), Tabla 3 (postura), Tabla 4 (actividades)
+  var ROPA = ['Ropa de trabajo de algodón, camisa y pantalón largos (VAR 0)', 'Overol de material tejido (VAR 0)',
+              'Overol de polipropileno SMS, una capa (VAR +0.5)', 'Overol de poliolefina, una capa (VAR +1)',
+              'Ropa tejida de doble capa (VAR +3)', 'Overol barrera de vapor con capucha (VAR +11)'];
+  var TM_T2 = { 'Ambas manos': [126, 153, 171], 'Un brazo': [162, 198, 234], 'Ambos brazos': [216, 252, 288], 'Cuerpo entero': [324, 441, 603] };
+  var CARGAS = ['Ligera', 'Media', 'Pesada'];
+  var POSTURA = { 'Sentado': 0, 'De rodillas': 18, 'En cuclillas': 18, 'De pie': 27, 'De pie e inclinado hacia adelante': 36 };
+  var T4 = ['Recostado (81 W)', 'Descanso, sentado (99 W)', 'Descanso, de pie (126 W)',
+    'Caminar sin carga, 2 km/h (198 W)', 'Caminar sin carga, 3 km/h (252 W)', 'Caminar sin carga, 4 km/h (297 W)', 'Caminar sin carga, 5 km/h (360 W)',
+    'Caminar con 10 kg, 4 km/h (333 W)', 'Caminar con 30 kg, 4 km/h (450 W)',
+    'Cuesta arriba sin carga, 5°, 4 km/h (324 W)', 'Cuesta arriba sin carga, 15°, 3 km/h (378 W)', 'Cuesta arriba sin carga, 25°, 3 km/h (540 W)',
+    'Cuesta arriba con 20 kg, 15°, 4 km/h (486 W)', 'Cuesta arriba con 20 kg, 25°, 4 km/h (738 W)',
+    'Cuesta abajo 5 km/h sin carga, 5° (243 W)', 'Cuesta abajo 5 km/h sin carga, 15° (252 W)', 'Cuesta abajo 5 km/h sin carga, 25° (324 W)',
+    'Escalera de mano 70°, sin carga (522 W)', 'Escalera de mano 70°, con 20 kg (648 W)',
+    'Empujar vagoneta, 12 kg de empuje (522 W)', 'Tirar de vagoneta, 16 kg de tiro (675 W)', 'Empujar carretilla 100 kg, 4,5 km/h (414 W)',
+    'Limar hierro, 42 golpes/min (180 W)', 'Limar hierro, 60 golpes/min (342 W)', 'Mazo a 2 manos 4,4 kg, 15 golpes/min (522 W)',
+    'Carpintería: serrado a mano (396 W)', 'Carpintería: serrado a máquina (180 W)', 'Carpintería: cepillado a mano (540 W)',
+    'Colocar ladrillos, 5/min (306 W)', 'Atornillar (180 W)', 'Cavar una zanja (522 W)',
+    'Actividad sedentaria: oficina, laboratorio (126 W)', 'De pie, actividad ligera (171 W)', 'De pie, actividad media (207 W)',
+    'Máquina herramienta ligero: ajuste, montaje (180 W)', 'Máquina herramienta medio: carga (252 W)', 'Máquina herramienta pesado (378 W)',
+    'Herramienta manual ligero: pulido ligero (180 W)', 'Herramienta manual medio: pulido (213 W)', 'Herramienta manual pesado: taladrado (414 W)'];
+  var TM_A = 'Método a) Tablas 2 y 3: parte del cuerpo, carga y postura', TM_O = 'Otro método (cargar W y registrar la norma)';
+  function vlp(tm) { return 56.7 - 11.5 * Math.log(tm) / Math.LN10; }   // Res. SRT 30/23 punto 5.1
+  function vla(tm) { return 59.9 - 14.1 * Math.log(tm) / Math.LN10; }   // Res. SRT 30/23 punto 5.2
+  function tmPeriodo(p) {
+    if (p.actividad === TM_A) {
+      var fila = TM_T2[p.parte_cuerpo], i = CARGAS.indexOf(p.carga);
+      if (!fila || i < 0 || POSTURA[p.postura] === undefined) return null;
+      return fila[i] + POSTURA[p.postura];
+    }
+    if (p.actividad === TM_O) return num(p.tm_manual);
+    var m = /\((\d+) W\)$/.exec(p.actividad || '');
+    return m ? Number(m[1]) : null;
+  }
+  function categoriaTM(tm) {
+    return tm <= 125 ? 'Descanso' : tm <= 235 ? 'Ligero' : tm <= 360 ? 'Moderado' : tm <= 465 ? 'Pesado' : 'Muy pesado';
+  }
+
   return {
-    version: '1.0.0',
+    version: '1.1.0',
+    visible: visible,
 
     comunes: [
       { id: 'cliente', label: 'Cliente / Empresa', type: 'text', required: true, list: 'clientes' },
@@ -30,26 +81,51 @@ var APP_CONFIG = (function () {
 
     tipos: {
       ruido: {
-        nombre: 'Ruido laboral', hoja: 'Ruido', norma: 'Res. SRT 85/12 – Res. MTEySS 295/03',
+        nombre: 'Ruido laboral', hoja: 'Ruido', norma: 'Res. MTEySS 295/03 Anexo V – Res. SRT 85/12',
         campos: [
           { id: 'puesto', label: 'Puesto / Tarea', type: 'text', required: true },
           { id: 'tipo_ruido', label: 'Tipo de ruido', type: 'select', options: ['Continuo', 'Intermitente', 'Impulsivo / de impacto'], required: true },
-          { id: 'laeq', label: 'NSCE / LAeq', unit: 'dBA', type: 'number', required: true, min: 30, max: 140 },
-          { id: 'lcpico', label: 'Nivel pico', unit: 'dBC', type: 'number', min: 50, max: 170 },
-          { id: 'te', label: 'Tiempo de exposición en la jornada', unit: 'h', type: 'number', required: true, min: 0, max: 24 },
-          { id: 'tm', label: 'Tiempo de integración de la medición', unit: 'min', type: 'number', min: 0 }
+          { id: 'te', label: 'Duración de la jornada (exposición)', unit: 'min', type: 'number', required: true, min: 1, max: 1440 },
+          { id: 'modo', label: 'Cómo se midió', type: 'select', required: true,
+            options: ['Sonómetro: niveles por período', 'Dosímetro: dosis medida'] },
+          { id: 'dosis_medida', label: 'Dosis indicada por el dosímetro', unit: '%', type: 'number', min: 0, required: true,
+            showIf: { campo: 'modo', eq: 'Dosímetro: dosis medida' }, help: 'Dosímetro con criterio 85 dBA y tasa de intercambio de 3 dB' },
+          { id: 't_medicion', label: 'Tiempo de medición del dosímetro', unit: 'min', type: 'number', min: 1, required: true,
+            showIf: { campo: 'modo', eq: 'Dosímetro: dosis medida' } },
+          { id: 'periodos', label: 'Períodos de exposición', type: 'group', min: 1, max: 12, itemLabel: 'Período',
+            showIf: { campo: 'modo', eq: 'Sonómetro: niveles por período' },
+            help: 'Se computan solo los períodos de 80 dBA o más (Res. 295/03)',
+            campos: [
+              { id: 'descripcion', label: 'Tarea / fuente', type: 'text' },
+              { id: 'laeq', label: 'LAeq', unit: 'dBA', type: 'number', required: true, min: 30, max: 140 },
+              { id: 'minutos', label: 'Duración', unit: 'min', type: 'number', required: true, min: 0, max: 1440 }
+            ] },
+          { id: 'lcpico', label: 'Nivel pico C', unit: 'dBC', type: 'number', min: 50, max: 170 }
         ],
-        salidas: [{ id: 't_perm', label: 'Tiempo permitido', unit: 'h' }, { id: 'dosis', label: 'Dosis', unit: '%' }],
+        salidas: [{ id: 'dosis', label: 'Dosis diaria', unit: '%' }, { id: 'laeq8', label: 'Nivel equivalente de la jornada referido a 8 h', unit: 'dBA' }],
         calc: function (v) {
-          var L = num(v.laeq), te = num(v.te), pk = num(v.lcpico);
-          if (L === null || te === null) return { salidas: {}, cumple: 'PENDIENTE', detalle: 'Faltan LAeq o tiempo de exposición' };
-          var tp = 8 / Math.pow(2, (L - 85) / 3);          // criterio 85 dBA – 8 h, tasa de intercambio 3 dB
-          var dosis = te / tp * 100;
-          var okD = dosis <= 100, okP = (pk === null || pk <= 140);
-          var det = 'Dosis ' + r(dosis, 1) + '% (límite 100%)';
+          var te = num(v.te), pk = num(v.lcpico), D = null, notas = [];
+          if (v.modo === 'Dosímetro: dosis medida') {
+            var dm = num(v.dosis_medida), tm = num(v.t_medicion);
+            if (dm === null || !tm || te === null) return { salidas: {}, cumple: 'PENDIENTE', detalle: 'Faltan dosis, tiempo de medición o jornada' };
+            D = dm * te / tm;
+            if (Math.abs(tm - te) > 0.5) notas.push('Dosis proyectada a la jornada: ' + dm + '% × ' + te + '/' + tm + ' min');
+          } else {
+            var ps = (v.periodos || []).map(function (p) { return { L: num(p.laeq), t: num(p.minutos) }; })
+              .filter(function (p) { return p.L !== null && p.t !== null; });
+            if (!ps.length) return { salidas: {}, cumple: 'PENDIENTE', detalle: 'Cargar al menos un período' };
+            var tot = 0; D = 0;
+            ps.forEach(function (p) { tot += p.t; if (p.L >= 80) D += p.t / (480 / Math.pow(2, (p.L - 85) / 3)); });
+            D *= 100;
+            if (te !== null && Math.abs(tot - te) > 0.5) notas.push('Los períodos suman ' + tot + ' min y la jornada ' + te + ' min');
+            if (ps.some(function (p) { return p.L < 80; })) notas.push('Períodos < 80 dBA excluidos del cálculo');
+          }
+          var l8 = D > 0 ? 85 + 10 * Math.log(D / 100) / Math.LN10 : null;
+          var okD = D <= 100, okP = (pk === null || pk <= 140);
+          var det = 'Dosis ' + r(D, 1) + '% (límite 100%)' + (l8 !== null ? ', LAeq,8h ' + r(l8, 1) + ' dBA' : '');
           if (pk !== null) det += '; pico ' + pk + ' dBC (límite 140 dBC)';
-          if (L >= 80 && okD) det += '. LAeq ≥ 80 dBA: considerar programa de conservación auditiva';
-          return { salidas: { t_perm: r(tp, 2), dosis: r(dosis, 1) }, cumple: (okD && okP) ? 'SI' : 'NO', detalle: det };
+          if (!okD) notas.push('Supera el valor límite: programa de conservación de la audición con audiometrías (Res. 295/03)');
+          return { salidas: { dosis: r(D, 1), laeq8: r(l8, 1) }, cumple: (okD && okP) ? 'SI' : 'NO', detalle: [det].concat(notas).join('. ') };
         }
       },
 
@@ -77,29 +153,72 @@ var APP_CONFIG = (function () {
       },
 
       carga_termica: {
-        nombre: 'Carga térmica', hoja: 'CargaTermica', norma: 'Res. MTEySS 295/03 Anexo III',
+        nombre: 'Carga térmica – estrés por calor', hoja: 'CargaTermica', norma: 'Res. SRT 30/23 (Anexo II Dec. 351/79)',
         campos: [
-          { id: 'puesto', label: 'Puesto / Tarea', type: 'text', required: true },
-          { id: 'ambiente', label: 'Ambiente', type: 'select', options: ['Interior / exterior sin carga solar', 'Exterior con carga solar'], required: true },
-          { id: 'tbh', label: 'Temp. bulbo húmedo natural (TBH)', unit: '°C', type: 'number', required: true },
-          { id: 'tg', label: 'Temp. de globo (TG)', unit: '°C', type: 'number', required: true },
-          { id: 'tbs', label: 'Temp. bulbo seco (TBS)', unit: '°C', type: 'number' },
-          { id: 'tipo_trabajo', label: 'Carga metabólica', type: 'select', options: ['Liviano', 'Moderado', 'Pesado', 'Muy pesado'], required: true },
-          { id: 'regimen', label: 'Régimen trabajo / descanso', type: 'select', options: ['75–100% trabajo', '50–75% trabajo', '25–50% trabajo', '0–25% trabajo'], required: true },
-          { id: 'aclimatado', label: 'Trabajador aclimatado', type: 'select', options: ['SI', 'NO'], required: true },
-          { id: 'corr_ropa', label: 'Corrección por vestimenta', unit: '°C', type: 'number', help: '0 para ropa de trabajo común' },
-          { id: 'vl_tgbh', label: 'Valor límite TGBH aplicable', unit: '°C', type: 'number', required: true, help: 'Tomarlo de la tabla de la Res. 295/03 según carga metabólica, régimen y aclimatación' }
+          { id: 'puesto', label: 'Puesto / Tarea / GHE', type: 'text', required: true, help: 'Si es un Grupo Homogéneo de Exposición, registrar los trabajadores en observaciones' },
+          { id: 'hora', label: 'Hora cronológica analizada', type: 'text', required: true, help: 'Ej.: 13:00 a 14:00. Cada hora se evalúa por separado; no son acumulables' },
+          { id: 'aclimatado', label: 'Trabajador aclimatado (plan de aclimatación cumplido)', type: 'select', options: ['SI', 'NO'], required: true },
+          { id: 'periodos', label: 'Tareas / períodos dentro de la hora', type: 'group', min: 1, max: 8, itemLabel: 'Período',
+            help: 'Los períodos deben sumar 60 min', campos: [
+              { id: 'tarea', label: 'Tarea', type: 'text' },
+              { id: 'minutos', label: 'Duración', unit: 'min', type: 'number', required: true, min: 0, max: 60 },
+              { id: 'carga_solar', label: 'Carga solar', type: 'select', options: ['NO', 'SI'], required: true },
+              { id: 'tbh', label: 'Temp. bulbo húmedo natural (tbh)', unit: '°C', type: 'number', required: true },
+              { id: 'tg', label: 'Temp. de globo (tg)', unit: '°C', type: 'number', required: true },
+              { id: 'tbs', label: 'Temp. bulbo seco (tbs)', unit: '°C', type: 'number', required: true, showIf: { campo: 'carga_solar', eq: 'SI' } },
+              { id: 'ropa', label: 'Vestimenta (Tabla 1)', type: 'select', options: ROPA, required: true },
+              { id: 'actividad', label: 'Tasa metabólica: actividad (Tabla 4) o método', type: 'select', options: T4.concat([TM_A, TM_O]), required: true },
+              { id: 'parte_cuerpo', label: 'Parte del cuerpo (Tabla 2)', type: 'select', options: Object.keys(TM_T2), required: true, showIf: { campo: 'actividad', eq: TM_A } },
+              { id: 'carga', label: 'Carga de trabajo (Tabla 2)', type: 'select', options: CARGAS, required: true, showIf: { campo: 'actividad', eq: TM_A } },
+              { id: 'postura', label: 'Postura (Tabla 3)', type: 'select', options: Object.keys(POSTURA), required: true, showIf: { campo: 'actividad', eq: TM_A } },
+              { id: 'tm_manual', label: 'Tasa metabólica', unit: 'W', type: 'number', min: 50, max: 1000, required: true, showIf: { campo: 'actividad', eq: TM_O } }
+            ] },
+          { id: 'tgbh_descanso', label: 'TGBH en zona de descanso (B)', unit: '°C', type: 'number', help: 'Solo para calcular el régimen trabajo/descanso si se supera el VLP' },
+          { id: 'tm_descanso', label: 'Tasa metabólica en el descanso', unit: 'W', type: 'number', min: 50, max: 300, help: '99 W sentado, 126 W de pie' },
+          { id: 'descanso_en_puesto', label: 'Descansa en el mismo lugar de trabajo', type: 'select', options: ['NO', 'SI'] }
         ],
-        salidas: [{ id: 'tgbh', label: 'TGBH', unit: '°C' }, { id: 'tgbh_ef', label: 'TGBH efectivo', unit: '°C' }],
+        salidas: [
+          { id: 'tgbh_p', label: 'TGBH ponderado', unit: '°C' }, { id: 'var_p', label: 'VAR ponderado', unit: '°C' },
+          { id: 'tgbh_ef', label: 'TGBHef', unit: '°C' }, { id: 'tm_p', label: 'Tasa metabólica ponderada', unit: 'W' },
+          { id: 'categoria', label: 'Categoría de TM (Tabla 5)' }, { id: 'vlp', label: 'VLP', unit: '°C' }, { id: 'vla', label: 'VLA', unit: '°C' },
+          { id: 'ft', label: 'Tiempo de trabajo por hora (9.1)', unit: 'min/h' }
+        ],
         calc: function (v) {
-          var tbh = num(v.tbh), tg = num(v.tg), tbs = num(v.tbs), corr = num(v.corr_ropa) || 0, vl = num(v.vl_tgbh);
-          if (tbh === null || tg === null) return { salidas: {}, cumple: 'PENDIENTE', detalle: 'Faltan TBH o TG' };
-          var solar = String(v.ambiente || '').indexOf('con carga solar') >= 0;
-          if (solar && tbs === null) return { salidas: {}, cumple: 'PENDIENTE', detalle: 'Con carga solar se requiere TBS' };
-          var t = solar ? 0.7 * tbh + 0.2 * tg + 0.1 * tbs : 0.7 * tbh + 0.3 * tg;
-          var ef = t + corr;
-          if (vl === null) return { salidas: { tgbh: r(t, 1), tgbh_ef: r(ef, 1) }, cumple: 'PENDIENTE', detalle: 'Falta valor límite' };
-          return { salidas: { tgbh: r(t, 1), tgbh_ef: r(ef, 1) }, cumple: ef <= vl ? 'SI' : 'NO', detalle: 'TGBH ef. ' + r(ef, 1) + ' °C vs límite ' + vl + ' °C' };
+          var ps = (v.periodos || []).map(function (p) {
+            var tbh = num(p.tbh), tg = num(p.tg), tbs = num(p.tbs), sol = p.carga_solar === 'SI';
+            var t = (tbh === null || tg === null || (sol && tbs === null)) ? null : (sol ? 0.7 * tbh + 0.2 * tg + 0.1 * tbs : 0.7 * tbh + 0.3 * tg);
+            var mv = /VAR \+?([\d.]+)\)/.exec(p.ropa || '');
+            return { w: num(p.minutos), tgbh: t, var: mv ? Number(mv[1]) : null, tm: tmPeriodo(p) };
+          });
+          var tot = ps.reduce(function (s, p) { return s + (p.w || 0); }, 0);
+          var tg = wavg(ps, 'tgbh', 'w'), vr = wavg(ps, 'var', 'w'), tm = wavg(ps, 'tm', 'w');
+          var o = { tgbh_p: r(tg, 1), var_p: r(vr, 2), tm_p: r(tm, 0) };
+          if (tg === null || vr === null || !tm) return { salidas: o, cumple: 'PENDIENTE', detalle: 'Faltan temperaturas, vestimenta o tasa metabólica' };
+          var ef = tg + vr, L1 = vlp(tm), L2 = vla(tm);
+          o.tgbh_ef = r(ef, 1); o.categoria = categoriaTM(tm); o.vlp = r(L1, 1); o.vla = r(L2, 1);
+          var notas = [];
+          if (Math.abs(tot - 60) > 0.5) return { salidas: o, cumple: 'PENDIENTE', detalle: 'Los períodos suman ' + tot + ' min: deben cubrir la hora cronológica (60 min)' };
+          if (tm < 100 || tm > 606) notas.push('TM fuera del rango de las Tablas 8 y 9 (100 a 606 W)');
+          var acl = v.aclimatado === 'SI', lim = acl ? L1 : L2;
+          if (ef > L2) notas.push('Supera el VLA: controles generales y Nómina de Trabajadores Expuestos (Res. SRT 37/10, ESOP 80001)');
+          if (!acl && ef > L2) notas.push('No aclimatado: aplicar plan de aclimatación (Tablas 6 y 7)');
+          if (acl && ef > L1) {
+            var B = num(v.tgbh_descanso);
+            if (B === null && v.descanso_en_puesto === 'SI') B = ef;
+            if (B === null) notas.push('Para calcular el régimen trabajo/descanso cargar el TGBH de la zona de descanso');
+            else {
+              var ft;
+              if (v.descanso_en_puesto === 'SI') ft = (31.7 - B) / (31.7 - L1) * 60;     // ecuación simplificada 9.1
+              else {
+                var tmd = num(v.tm_descanso), A = (tmd === null || tmd <= 100) ? 33.7 : vlp(tmd);
+                if (B >= A) notas.push('La zona de descanso no es más fresca que su límite (B ≥ A): el régimen no es aplicable');
+                else ft = (A - B) / ((ef - L1) + (A - B)) * 60;
+              }
+              if (ft !== undefined) { o.ft = r(Math.max(0, Math.min(60, ft)), 0); notas.push('Régimen: trabajar ' + o.ft + ' min y descansar ' + (60 - o.ft) + ' min por hora'); }
+            }
+          }
+          var det = 'TGBHef ' + r(ef, 1) + ' °C con TM ' + r(tm, 0) + ' W (' + o.categoria + ') vs ' + (acl ? 'VLP ' : 'VLA (no aclimatado) ') + r(lim, 1) + ' °C';
+          return { salidas: o, cumple: ef <= lim ? 'SI' : 'NO', detalle: [det].concat(notas).join('. ') };
         }
       },
 

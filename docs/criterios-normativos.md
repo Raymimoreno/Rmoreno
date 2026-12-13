@@ -1,15 +1,20 @@
 # Criterios normativos aplicados en la app
 
-Fuente: Dec. 351/79, texto actualizado y Anexos I a IV (Infoleg / argentina.gob.ar), entregados por el usuario el 13/12/2026.
+Fuentes entregadas por el usuario el 13/12/2026:
+
+- Dec. 351/79: texto actualizado y Anexos I a V.
+- Res. MTEySS 295/03, texto original.
+- Res. SRT 30/23: carga térmica y estrés por calor.
 
 ## Vigencia de los anexos
 
 | Anexo del Dec. 351/79 | Contenido | Situación |
 |---|---|---|
 | I | Reglamentación (articulado) | Vigente |
-| II (art. 60) | Carga térmica: calor (TGBH) y frío | Sustituido por la Res. 295/03, art. 3°. El texto entregado ya trae el método TGBH por tasa metabólica, grupos homogéneos de exposición (GHE), valor límite permisible y valor límite de acción, analizado hora por hora |
+| II (art. 60) | Carga térmica | Sustituido por la Res. 295/03, art. 3°. **El estrés por calor se evalúa con la Res. SRT 30/23** |
 | III (art. 61) | Contaminantes químicos (CMP) | Sustituido por la Res. 295/03, art. 4° |
 | IV (arts. 71 a 84) | Iluminación y color | Vigente |
+| V (arts. 85 a 94) | Acústica, ultrasonido y vibraciones | Sustituido por la Res. 295/03, art. 5° |
 
 ## Contaminantes químicos (Res. 295/03, que sustituye al Anexo III)
 
@@ -24,6 +29,7 @@ Fuente: Dec. 351/79, texto actualizado y Anexos I a IV (Infoleg / argentina.gob.
 - **Turnos de trabajo con horario especial**: la norma solo dice que *"requiere una consideración particular"*. **No fija ninguna fórmula.**
   - La app ofrece Brief y Scala, FR = (8/h)·(24−h)/16, como **criterio técnico elegible**, o "Sin corrección" con un aviso para justificarlo.
   - La corrección se aplica solo al CMP ponderado, nunca al CMP-CPT ni al CMP-C.
+  - La Res. 295/03 original (línea "Turnos de trabajo con horario especial") confirma el mismo texto, sin fórmula.
 - **Desviaciones fuertes**: la norma cita como ejemplo el trabajo continuo fuerte por encima de 25 °C TGBH y más del 25 % de horas extra semanales. En esos casos pide reajustar los límites con prudencia. La app avisa cuando la jornada supera 10 h.
 - **Mezclas (Apéndice C)**:
   - Efectos aditivos: Σ Ci/Ti > 1 significa que se supera el límite (ejemplo A.1 de la norma: 2,05).
@@ -38,3 +44,51 @@ Fuente: Dec. 351/79, texto actualizado y Anexos I a IV (Infoleg / argentina.gob.
   - E mínima: menor valor sobre las superficies de trabajo o sobre un plano horizontal a 0,80 m del suelo.
   - No se aplica a lugares de tránsito ni a iluminación de emergencia.
 - Las relaciones máximas de luminancia están en la tabla 3. La iluminación general, cuando se complementa con iluminación localizada, debe cumplir la tabla 4.
+
+## Estrés por calor (Res. SRT 30/23)
+
+- **Unidad de análisis**: cada **hora cronológica** (60 min) se evalúa por separado. Las horas no son acumulables.
+- **Índice TGBH**:
+  - Sin carga solar: 0,7·tbh + 0,3·tg.
+  - Con carga solar: 0,7·tbh + 0,2·tg + 0,1·tbs.
+  - Si el TGBH varía dentro de la hora, se pondera por tiempo (4.1.5).
+- **Corrección por vestimenta**: TGBHef = TGBH + VAR. Valores de VAR (Tabla 1):
+  - Ropa de algodón y overol de material tejido: 0.
+  - Overol SMS: +0,5.
+  - Overol de poliolefina: +1.
+  - Ropa de doble capa: +3.
+  - Overol barrera de vapor: +11.
+  - Si la ropa cambia dentro de la hora, el VAR se pondera por tiempo.
+- **Tasa metabólica (TM)**: se calcula una por tarea y luego se pondera por tiempo. Hay dos métodos:
+  - Método a: Tabla 2 (parte del cuerpo y carga) más Tabla 3 (postura).
+  - Método b: valores de la Tabla 4.
+  - Se puede usar otro método normalizado si se deja registrada la norma.
+  - La Tabla 5 clasifica la TM por categoría. Es informativa y no interviene en el cálculo.
+- **Valores límite**:
+  - VLP = 56,7 − 11,5·log₁₀(TM). Aplica a trabajadores aclimatados (Tabla 8).
+  - VLA = 59,9 − 14,1·log₁₀(TM). Funciona además como VLP para trabajadores no aclimatados (Tabla 9).
+  - Verificado: con TM = 261 W da VLP 28,9 °C, y con TM = 207 W da VLA 27,2 °C.
+- **Si se supera el VLA**: corresponden controles generales y la Nómina de Trabajadores Expuestos (Res. SRT 37/10, código ESOP 80001).
+- **Régimen trabajo/descanso (9.1)**:
+  - Fórmula general: ft = (A−B)/[(C−D)+(A−B)]·60.
+    - A: límite en la zona de descanso. Vale 33,7 °C si la TM de descanso es ≤ 100 W; si no, se calcula el VLP con la TM de descanso.
+    - B: TGBH en la zona de descanso.
+    - C: TGBH en el puesto (la app usa el TGBHef).
+    - D: VLP con la TM del trabajo.
+  - Fórmula simplificada, para aclimatados que descansan en el mismo puesto: (31,7−B)/(31,7−D)·60.
+  - En ambos casos se exige B < A.
+- **Aclimatación**: requiere un plan de 5 a 14 días (Tablas 6 y 7). La aclimatación se pierde con 7 o más días sin exposición.
+- **Posible errata en la Tabla 2**: la fila "Un abrazo" debe ser "Un brazo". Además publica un valor medio de **146 W** para carga Media, que contradice su propio rango (180 a 216 W). **La app usa 198 W** (punto medio del rango). Confirmar.
+  - En "Ambos brazos", los valores medios 216 y 252 W tampoco coinciden con los rangos publicados ("menor a 173" y "173 a 270"). La app usa los valores medios tal como están publicados.
+- **Pendiente**: estrés por frío (Res. 295/03, Anexo III), con temperatura equivalente de enfriamiento.
+
+## Ruido (Res. 295/03, Anexo V)
+
+- **Criterio**: 85 dBA para 8 h, con tasa de intercambio de 3 dB. Tiempo permitido T = 480/2^((L−85)/3) min.
+- **Varios niveles en la jornada**: se suma Σ Ci/Ti. Si la suma es mayor que 1, se supera el límite. **Solo se computan los períodos de 80 dBA o más.**
+- **Con dosímetro** (criterio 85 dBA y 3 dB): el límite se supera si la dosis es mayor que 100 %.
+  - La app proyecta la dosis a la jornada: D·Te/Tmedición.
+  - También informa el LAeq,8h = 85 + 10·log₁₀(D/100).
+- **Ruido de impulso**: pico C ≤ 140 dB.
+- **Si se supera el límite**: programa completo de conservación de la audición, con audiometrías.
+- **Pendiente**: vibraciones mano-brazo y cuerpo entero (Res. 295/03, Anexo V) y ultrasonido.

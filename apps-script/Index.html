@@ -42,6 +42,9 @@
   .item { border-bottom:1px solid #eee; padding:10px 0; font-size:14px; }
   .item:last-child { border-bottom:0; }
   .muted { color:var(--gris); font-size:13px; }
+  .gitem { border:1px dashed var(--borde); border-radius:8px; padding:4px 12px 12px; margin:10px 0; background:#fbfcfb; }
+  .ghead { display:flex; justify-content:space-between; align-items:center; margin-top:8px; }
+  .ghead button { padding:4px 10px; font-size:14px; }
   .thumbs { display:flex; gap:8px; flex-wrap:wrap; margin-top:8px; }
   .thumbs div { position:relative; } .thumbs img { width:84px; height:84px; object-fit:cover; border-radius:6px; }
   .thumbs button { position:absolute; top:2px; right:2px; padding:0 7px; font-size:14px; }
@@ -154,6 +157,7 @@ setInterval(function () { if (navigator.onLine) sync(); }, 60000);
 /* ---------- navegación ---------- */
 function go(view, arg) {
   $('btnHome').hidden = (view === 'login' || view === 'home');
+  $('app').oninput = null; $('app').onchange = null;
   window.scrollTo(0, 0);
   ({ login: vLogin, home: vHome, form: vForm, list: vList, admin: vAdmin, pin: vPin })[view](arg);
 }
@@ -210,9 +214,10 @@ function vHome() {
 
 /* ---------- formulario ---------- */
 function fieldHtml(f, scope) {
+  if (f.type === 'group') return groupHtml(f, scope);
   var id = scope + '_' + f.id, req = f.required ? ' <span class="req">*</span>' : '';
   var lbl = '<label for="' + id + '">' + esc(f.label) + (f.unit ? ' (' + esc(f.unit) + ')' : '') + req + '</label>';
-  var a = ' id="' + id + '" data-f="' + f.id + '" data-s="' + scope + '"';
+  var a = ' id="' + id + '" data-f="' + f.id + '"';
   var input;
   if (f.type === 'select') input = '<select' + a + '><option value="">— Seleccionar —</option>' + f.options.map(function (o) { return '<option>' + esc(o) + '</option>'; }).join('') + '</select>';
   else if (f.type === 'textarea') input = '<textarea' + a + '></textarea>';
@@ -220,8 +225,35 @@ function fieldHtml(f, scope) {
   else if (f.type === 'date') input = '<input' + a + ' type="date">';
   else if (f.type === 'datetime') input = '<input' + a + ' type="datetime-local" value="' + nowLocal() + '">';
   else input = '<input' + a + ' type="text"' + (f.list ? ' list="dl_' + f.list + '" autocomplete="off"' : '') + '>';
-  return lbl + input + (f.help ? '<div class="help">' + esc(f.help) + '</div>' : '') + (f.id === 'instrumento' ? '<div id="calwarn"></div>' : '');
+  return '<div id="w_' + id + '">' + lbl + input + (f.help ? '<div class="help">' + esc(f.help) + '</div>' : '') + (f.id === 'instrumento' ? '<div id="calwarn"></div>' : '') + '</div>';
 }
+
+/* ---------- grupos repetibles (períodos, contaminantes, etc.) ---------- */
+var GK = 0;
+function groupHtml(f, scope) {
+  var gid = scope + '_' + f.id;
+  return '<div id="w_' + gid + '"><label>' + esc(f.label) + '</label>' + (f.help ? '<div class="help">' + esc(f.help) + '</div>' : '') +
+    '<div id="grp_' + gid + '"></div><button type="button" onclick="addItem(\'' + scope + '\',\'' + f.id + '\')">+ Agregar ' + esc((f.itemLabel || 'ítem').toLowerCase()) + '</button></div>';
+}
+function groupDef(gid) { return C.tipos[S.tipo].campos.filter(function (f) { return f.id === gid; })[0]; }
+function addItem(scope, gid) {
+  var f = groupDef(gid), box = $('grp_' + scope + '_' + gid);
+  if (box.children.length >= (f.max || 20)) { alert('Máximo ' + f.max); return; }
+  var k = ++GK, pre = scope + '_' + gid + '_' + k, div = document.createElement('div');
+  div.className = 'gitem'; div.dataset.k = k;
+  div.innerHTML = '<div class="ghead"><b>' + esc(f.itemLabel || 'Ítem') + ' <span class="gnum"></span></b><button type="button" class="gdel">Quitar</button></div>' +
+    f.campos.map(function (sf) { return fieldHtml(sf, pre); }).join('');
+  div.querySelector('.gdel').onclick = function () { div.remove(); renumber(box, f); refresh(); };
+  box.appendChild(div); renumber(box, f); refresh();
+}
+function renumber(box, f) {
+  Array.prototype.forEach.call(box.children, function (it, i) {
+    it.querySelector('.gnum').textContent = i + 1;
+    it.querySelector('.gdel').style.visibility = box.children.length > (f.min || 0) ? '' : 'hidden';
+  });
+}
+function items(scope, f) { var box = $('grp_' + scope + '_' + f.id); return box ? Array.prototype.slice.call(box.children) : []; }
+
 function uniq(a) { return a.filter(function (x, i) { return x && a.indexOf(x) === i; }); }
 function datalists() {
   var b = S.boot || { clientes: [], instrumentos: [] };
@@ -245,12 +277,12 @@ function vForm(tipo) {
     '<div class="row" style="margin-top:6px"><button class="pri" id="btnSave" onclick="save()">Guardar medición</button><button onclick="go(\'home\')">Cancelar</button></div>' +
     '<div id="preview"></div></div>';
   ['cliente', 'establecimiento', 'instrumento', 'n_serie', 'fecha_calibracion', 'sector'].forEach(function (k) { if (last[k] && $('c_' + k)) $('c_' + k).value = last[k]; });
-  $('app').addEventListener('input', onInput);
-  $('app').addEventListener('change', onInput);
+  $('app').oninput = onInput; $('app').onchange = onInput;
   $('fotoIn').addEventListener('change', addFotos);
-  checkCal(); preview();
+  t.campos.forEach(function (f) { if (f.type === 'group') for (var i = 0; i < Math.max(1, f.min || 0); i++) addItem('m', f.id); });
+  checkCal(); refresh();
 }
-function onInput(e) { if (e.target.id === 'c_instrumento') fillInstr(); if (e.target.classList) e.target.classList.remove('invalid'); checkCal(); preview(); }
+function onInput(e) { if (e.target.id === 'c_instrumento') fillInstr(); if (e.target.classList) e.target.classList.remove('invalid'); checkCal(); refresh(); }
 
 function fillInstr() {
   var v = $('c_instrumento').value;
@@ -264,11 +296,39 @@ function checkCal() {
   el.innerHTML = (ins && ins.vence && fm && ins.vence < fm) ? '<div class="warn">⚠ Calibración vencida el ' + esc(ins.vence) + '. La medición puede no ser válida legalmente.</div>' : '';
 }
 function collect(scope, fields) {
-  var o = {}; fields.forEach(function (f) { o[f.id] = ($(scope + '_' + f.id).value || '').trim(); }); return o;
+  var o = {};
+  fields.forEach(function (f) {
+    if (f.type === 'group') o[f.id] = items(scope, f).map(function (it) { return collect(scope + '_' + f.id + '_' + it.dataset.k, f.campos); });
+    else { var el = $(scope + '_' + f.id); o[f.id] = el ? (el.value || '').trim() : ''; }
+  });
+  return o;
+}
+/** Valores listos para calcular/enviar: lo oculto por showIf se vacía. */
+function prune(fields, vals) {
+  fields.forEach(function (f) {
+    if (!C.visible(f, vals)) vals[f.id] = f.type === 'group' ? [] : '';
+    else if (f.type === 'group') vals[f.id].forEach(function (it) { prune(f.campos, it); });
+  });
+  return vals;
+}
+function applyShow(scope, fields, vals) {
+  fields.forEach(function (f) {
+    var w = $('w_' + scope + '_' + f.id); if (w) w.style.display = C.visible(f, vals) ? '' : 'none';
+    if (f.type === 'group') items(scope, f).forEach(function (it, i) { applyShow(scope + '_' + f.id + '_' + it.dataset.k, f.campos, vals[f.id][i] || {}); });
+  });
+}
+function formValues() {
+  var t = C.tipos[S.tipo];
+  return { comunes: prune(C.comunes, collect('c', C.comunes)), campos: prune(t.campos, collect('m', t.campos)) };
+}
+function refresh() {
+  var t = C.tipos[S.tipo]; if (!t || !$('preview')) return;
+  applyShow('m', t.campos, collect('m', t.campos));
+  preview();
 }
 function preview() {
   var t = C.tipos[S.tipo]; if (!t) return;
-  var v = Object.assign(collect('c', C.comunes), collect('m', t.campos));
+  var fv = formValues(), v = Object.assign({}, fv.comunes, fv.campos);
   var r; try { r = t.calc(v); } catch (e) { r = { cumple: 'PENDIENTE', detalle: '' }; }
   var sal = (t.salidas || []).map(function (s) { var x = r.salidas && r.salidas[s.id]; return (x !== null && x !== undefined) ? esc(s.label) + ': <b>' + esc(x) + (s.unit ? ' ' + esc(s.unit) : '') + '</b>' : ''; }).filter(Boolean).join(' · ');
   $('preview').innerHTML = 'Evaluación preliminar: <span class="badge ' + esc(r.cumple) + '">' + esc(r.cumple) + '</span> ' + (sal ? '<div>' + sal + '</div>' : '') + '<div class="muted">' + esc(r.detalle) + '</div>';
@@ -303,18 +363,26 @@ function addFotos(e) {
 function drawThumbs() {
   $('thumbs').innerHTML = S.fotos.map(function (f, i) { return '<div><img src="' + f + '"><button onclick="S.fotos.splice(' + i + ',1);drawThumbs()">×</button></div>'; }).join('');
 }
-function validate(scope, fields) {
+function validate(scope, fields, vals, pref) {
   var errs = [];
+  pref = pref || '';
   fields.forEach(function (f) {
+    if (!C.visible(f, vals)) return;
+    if (f.type === 'group') {
+      var its = items(scope, f);
+      if (its.length < (f.min || 0)) { errs.push(pref + f.label + ' (mínimo ' + f.min + ')'); $('w_' + scope + '_' + f.id).querySelector('button:last-child').classList.add('invalid'); }
+      its.forEach(function (it, i) { errs = errs.concat(validate(scope + '_' + f.id + '_' + it.dataset.k, f.campos, vals[f.id][i], (f.itemLabel || 'Ítem') + ' ' + (i + 1) + ': ')); });
+      return;
+    }
     var el = $(scope + '_' + f.id), v = (el.value || '').trim();
     var bad = (f.required && !v) || (f.type === 'number' && v && (isNaN(Number(v)) || (f.min !== undefined && Number(v) < f.min) || (f.max !== undefined && Number(v) > f.max)));
-    if (bad) { el.classList.add('invalid'); errs.push(f.label); }
+    if (bad) { el.classList.add('invalid'); errs.push(pref + f.label); }
   });
   return errs;
 }
 function save() {
   var t = C.tipos[S.tipo];
-  var errs = validate('c', C.comunes).concat(validate('m', t.campos));
+  var errs = validate('c', C.comunes, collect('c', C.comunes)).concat(validate('m', t.campos, collect('m', t.campos)));
   if (errs.length) {
     $('formErr').innerHTML = '<div class="err">Revisá: ' + esc(errs.join(', ')) + '</div>';
     var first = document.querySelector('.invalid'); if (first) first.scrollIntoView({ block: 'center' });
@@ -323,7 +391,7 @@ function save() {
   var lat = $('g_lat').value.trim(), lng = $('g_lng').value.trim();
   var rec = {
     id: uuid(), tipo: S.tipo, creado: new Date().toISOString(),
-    comunes: collect('c', C.comunes), campos: collect('m', t.campos),
+    comunes: formValues().comunes, campos: formValues().campos,
     geo: { lat: lat, lng: lng, acc: S.geo && String(S.geo.lat.toFixed(6)) === lat ? S.geo.acc : '' },
     fotos: S.fotos.slice()
   };
