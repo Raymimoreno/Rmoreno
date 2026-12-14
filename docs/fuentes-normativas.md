@@ -1,0 +1,18 @@
+# Biblioteca normativa recibida (estado al 14/12/2026)
+
+Textos que entregó el usuario, qué cubren y dónde se usan o se van a usar.
+
+| Norma | Tema | Uso en la app | Estado |
+|---|---|---|---|
+| Dec. 1074/18 (PBA) | Calidad de aire y emisiones gaseosas | `Normas.html` (CA/EG PBA) | Cargado y verificado. Mismo archivo que el ya usado |
+| Res. 68/APrA/21 (CABA), Anexo | Estándares de calidad de aire, 5 etapas | `Normas.html` (CA CABA) | Cargado y verificado. Mismo archivo |
+| Dec. 198/06 (CABA), texto completo | Reglamentación de la Ley 1356 | Marco y notas de EG CABA | Usado (art. 4: LEFs no fijados) |
+| Dec. 831/93, Anexo II (Tablas) | Niveles guía de agua, suelo y aire | Calidad de aire (Nación, referencia); futuro módulo de agua y suelo | Las tablas de aire ya están cargadas. Agua y suelo pendientes |
+| Dec. 831/93, texto completo | Residuos peligrosos (Ley 24.051) | Futuro módulo de residuos | Sin cargar |
+| Res. ENRE 13/12, Anexo | Procedimientos de medición de emisiones de centrales eléctricas (corrección por O₂, mezcla de combustibles, cumplimiento contra Res. SEyM 108/01) | Posible referencia para EG en generadoras | Sin cargar. Faltan los límites de la Res. SEyM 108/01 |
+| Res. ADA 336/03 (PBA) | Límites de vuelco de efluentes líquidos | Futuro módulo de efluentes | Transcripto en `normas-efluentes.md` |
+| Res. ACUMAR 46/17 (Anexo I 2017) y T.O. 2019 (Anexos B y C) | Vuelco en la cuenca Matanza-Riachuelo, carga másica, usos del agua | Futuro módulo de efluentes | Transcripto. **Falta el Anexo A del T.O. 2019** |
+| Ley 26.221, Anexo B | Desagües cloacales (AySA) | Futuro módulo de efluentes | Transcripto |
+| Res. 471/APrA/17 (CABA) | Vuelco de remediación de agua subterránea | Futuro módulo de efluentes (caso particular) | Transcripto. Remite a resoluciones ACUMAR anteriores |
+| Código Alimentario Argentino, Cap. XII | Agua potable (art. 982 y siguientes) | Futuro módulo de agua de consumo | Sin cargar |
+| Res. 60/2025 (PBA), Anexo 1 | Catálogo de residuos no especiales (basado en LER) | Futuro módulo de residuos | Sin cargar |
