@@ -30,6 +30,7 @@ Corre en Google Apps Script, así que no paga hosting ni servidor.
 1. Entrá a https://script.google.com con **tu** cuenta, es decir, la del Drive donde querés los datos. Creá un **Proyecto nuevo** y llamalo "Mediciones de campo".
 2. **Copiá los archivos de `apps-script/`**:
    - `Code.gs`: pegalo en el `Código.gs` que viene por defecto, reemplazando todo su contenido.
+   - `Informe.gs`: creá un archivo de secuencia de comandos con **+ → Secuencia de comandos**, llamalo `Informe` y pegá el contenido.
    - `Index.html`, `Normas.html` y `Config.html`: creá cada uno con **+ → HTML**, usando exactamente esos nombres sin la extensión (`Index`, `Normas` y `Config`), y pegá el contenido.
    - `appsscript.json`: en ⚙️ *Configuración del proyecto*, activá "Mostrar el archivo de manifiesto appsscript.json" y pegá el contenido.
 3. **Ejecutá la configuración inicial**:
@@ -69,7 +70,12 @@ Ejecutá la función `resetearPinAdmin` desde el editor. El PIN nuevo aparece en
   - Si trabajás seguido en lugares sin cobertura, la fase 2 es mover la interfaz a una PWA instalable, manteniendo este mismo backend.
 - **iPhone (Safari)**: los datos que quedan pendientes más de 7 días sin abrir la app pueden borrarse. Hay que sincronizar en el día.
 - **Aire (calidad de aire y emisiones)**: los valores de Dec. 1074/18 (PBA), Res. 68/APrA/21 (CABA) y Dec. 831/93 (Nación, referencia) están precargados en `Normas.html`, transcriptos de los textos oficiales. La Ley 20.284 todavía no está cargada. Ver `docs/criterios-normativos.md`.
-- **Informes**: desde "Generar informe" se crea un borrador en una planilla nueva (carpeta `Informes`) con resumen, datos de campo y conclusiones. Solo incluye registros cargados desde la v1.2.0, que guardan sus datos crudos en la columna `Datos (JSON)`.
+- **Informes (v1.3.0)**: "Generar informe" crea una planilla en la carpeta `Informes` con la estructura de los modelos de Sí Consultores: Carátula · Portada (solicitante, objetivo, marco legal) · Cuerpo (extracción, datos ambientales, conducto, equipos) · Resumen y conclusiones · Cadena de custodia · Protocolos de informe · Certificados de calibración. Numera el protocolo como `CA ddmmaaaa-n` / `EG ddmmaaaa-n` y lo registra en la hoja `Informes`. Al terminar lista lo que hay que revisar antes de emitir: calibraciones vencidas, protocolos o cadenas de custodia faltantes, cliente sin CUIT. Antes del primer informe:
+  1. Completá la hoja `Ajustes`: tomador de muestras con matrícula, edición, revisión y el ID del logo en Drive.
+  2. En `Clientes`, cargá CUIT, Id de establecimiento, código postal, provincia y teléfono.
+  3. En `Instrumentos`, cargá N° de certificado, ente calibrador y link al certificado.
+  4. Volvé a ejecutar `setup()` para que se agreguen las columnas y hojas nuevas.
+  Los PDF del laboratorio y los certificados se adjuntan después de las hojas "Protocolos de informe" y "Certificados de calibración", igual que en los modelos.
 - **Otros límites normativos de referencia**: el VL de TGBH, la iluminancia requerida, el CMP, los límites de efluentes y el máximo de puesta a tierra **los carga el técnico**. No están precargados porque dependen de:
   - la tarea, la carga metabólica y el régimen de trabajo;
   - la jurisdicción;
@@ -86,6 +92,7 @@ apps-script/
   Code.gs          backend: login, roles, guardado, fotos, auditoría
   Index.html       interfaz para móvil, PC y tablet, con cola sin conexión (IndexedDB)
   Normas.html      biblioteca normativa de aire (valores verificados, con fuente)
+  Informe.gs       generador de informes de Ambiente (CA / EG)
   Config.html      formularios y cálculos de cada tipo de medición (se editan acá)
   appsscript.json  manifiesto (zona horaria Argentina, publicación como app web)
 ```

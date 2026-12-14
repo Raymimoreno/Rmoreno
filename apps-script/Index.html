@@ -448,18 +448,22 @@ function vInforme() {
     '<label>Cliente <span class="req">*</span></label><input id="i_cli" list="dl_clientes" autocomplete="off">' +
     '<label>Establecimiento</label><input id="i_est" list="dl_establecimientos" autocomplete="off">' +
     '<div class="row"><div><label>Desde</label><input id="i_desde" type="date"></div><div><label>Hasta</label><input id="i_hasta" type="date" value="' + hoy + '"></div></div>' +
-    '<div class="help">Crea una planilla nueva en la carpeta "Informes" con el resumen de resultados, los datos de campo y las conclusiones por parámetro. ' +
+    '<label>Objetivo (opcional)</label><textarea id="i_obj" placeholder="Vacío: se redacta solo con los puntos y parámetros cargados"></textarea>' +
+    '<label>Conclusión adicional (opcional)</label><textarea id="i_con" placeholder="Se agrega debajo de la conclusión automática"></textarea>' +
+    '<div class="help">Crea una planilla en la carpeta "Informes" con carátula, portada, cuerpo, resumen y conclusiones, cadena de custodia, protocolos de informe y certificados de calibración. ' +
     'Es un borrador: revisalo antes de emitir. ' + (S.user.rol === 'tecnico' ? 'Como técnico, incluye solo tus registros.' : '') + '</div>' +
     '<div style="margin-top:16px"><button class="pri" id="i_btn" onclick="doInforme()">Generar</button></div><div id="i_out" style="margin-top:12px"></div></div>';
 }
 function doInforme() {
-  var p = { tipo: $('i_tipo').value, cliente: $('i_cli').value.trim(), establecimiento: $('i_est').value.trim(), desde: $('i_desde').value, hasta: $('i_hasta').value };
+  var p = { tipo: $('i_tipo').value, cliente: $('i_cli').value.trim(), establecimiento: $('i_est').value.trim(), desde: $('i_desde').value, hasta: $('i_hasta').value,
+            objetivo: $('i_obj').value.trim(), conclusion: $('i_con').value.trim() };
   if (!p.cliente) { $('i_out').innerHTML = '<div class="err">Indicá el cliente</div>'; return; }
   if (!navigator.onLine) { $('i_out').innerHTML = '<div class="warn">Sin conexión: el informe se arma en el servidor.</div>'; return; }
   $('i_btn').disabled = true; $('i_out').textContent = 'Generando…';
   api('informe', p).then(function (r) {
-    $('i_out').innerHTML = '<div class="okmsg">✓ ' + esc(r.nombre) + '<br>' + r.registros + ' registro(s), ' + r.filas + ' resultado(s). ' +
-      '<a href="' + esc(r.url) + '" target="_blank" rel="noopener">Abrir planilla</a></div>';
+    $('i_out').innerHTML = '<div class="okmsg">✓ Protocolo ' + esc(r.protocolo) + '<br>' + esc(r.nombre) + '<br>' + r.registros + ' registro(s), ' + r.filas + ' resultado(s). ' +
+      '<a href="' + esc(r.url) + '" target="_blank" rel="noopener">Abrir informe</a></div>' +
+      ((r.avisos || []).length ? '<div class="warn">Revisar antes de emitir:<ul>' + r.avisos.map(function (a) { return '<li>' + esc(a) + '</li>'; }).join('') + '</ul></div>' : '');
   }).catch(function (e) { if (!authFail(e)) $('i_out').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; })
     .finally(function () { $('i_btn').disabled = false; });
 }

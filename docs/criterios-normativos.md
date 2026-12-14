@@ -138,3 +138,22 @@ Valores en `apps-script/Normas.html`, transcriptos de los textos oficiales del D
 2. **Ley 20.284**: falta el texto para cargar su Anexo II.
 3. **CABA, art. 3 del Dec. 198/06**: menciona valores de corto plazo de la Ordenanza 39.025 para fuentes puntuales; no están cargados.
 4. **Dec. 1074/18, Tabla C**: falta la "fracción carbonosa" (0,1 mg/cm³, 24 h). La unidad es atípica y no se cargó.
+
+## Informes de Ambiente (v1.3.0)
+
+La estructura sigue los modelos de informe CA y EG de Sí Consultores (PBA y CABA).
+
+| Hoja | Contenido | Fuente de los datos |
+|---|---|---|
+| Carátula | Cliente, título, jurisdicción, domicilio, N° de protocolo, mes y año | Registros + hoja Clientes |
+| Portada | Solicitante, CUIT, Id de establecimiento, personal interviniente, objetivo, marco legal con los valores efectivamente usados | Ajustes + Normas.html |
+| Cuerpo | Datos de la empresa, extracción (hora, volumen, método), datos ambientales, conducto y lecturas (EG), equipos | Registros |
+| Resumen y conclusiones | Tabla de valores hallados contra el límite, conclusión redactada, conclusión por parámetro | Cálculo de la app |
+| Cadena de custodia | Un certificado por N° de CDC, solo con las muestras derivadas a laboratorio | Campos de CDC del registro |
+| Protocolos de informe | N° de protocolo del laboratorio por muestra; las lecturas directas se listan aparte | Registros |
+| Certificados de calibración | Datos de cada equipo y su estado a la fecha de medición | Hoja Instrumentos |
+
+**Criterios:**
+- Una determinación de laboratorio sin N° de protocolo, o una calibración vencida, no frena el informe: se informa como aviso. El informe no debe emitirse con avisos abiertos.
+- Si la fecha de calibración cargada en campo no coincide con la del registro de instrumentos, se informa como aviso.
+- La conclusión se redacta a partir de los resultados: SUPERAN / NO SUPERAN, lista de pendientes y parámetros sin valor norma. Para EG en PBA se agrega la nota de modelación (Res. 559/19). El texto adicional del técnico va debajo.

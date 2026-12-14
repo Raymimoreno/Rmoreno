@@ -103,7 +103,8 @@ var APP_CONFIG = (function () {
       var pi = paramInfo(it), x = num(it.valor), u = it.unidad || '', ld = it.menor_ld === 'SI';
       var f = { parametro: pi.nombre, clave: pi.key, periodo: it.periodo || '', ubicacion: v.ubicacion || '', resultado: x, menor_ld: ld,
                 unidad: u, ug25: null, limite: null, unidad_limite: '', tabla: '', tipo: '', pauta: '', pct: null, estado: 'PENDIENTE', obs: '',
-                id_muestra: it.id_muestra || '', metodo: it.metodo || '', modo: it.modo || '' };
+                id_muestra: it.id_muestra || '', metodo: it.metodo || '', modo: it.modo || '', protocolo: it.protocolo || '',
+                volumen_l: num(it.volumen_l), hora_inicio: it.hora_inicio || '', hora_fin: it.hora_fin || '' };
       f.resultado_txt = x === null ? 'pendiente' : (ld ? '< ' : '') + fmtN(x) + ' ' + u;
       if (x === null) { f.obs = 'Pendiente resultado'; return f; }
 
@@ -228,7 +229,8 @@ var APP_CONFIG = (function () {
                 conc_o2: concCmp !== conc ? r(concCmp, 3) : null, tasa_mgs: tasa === null ? null : r(tasa, 4),
                 tasa_kgh: tasa === null ? null : r(tasa * 3.6e-3, 5), caudal_nm3h: o.caudal_nm3h === undefined ? null : o.caudal_nm3h,
                 limite: null, unidad_limite: '', tabla: '', pct: null, estado: 'PENDIENTE', obs: (extra && extra.obs) || '',
-                id_muestra: (extra && extra.id_muestra) || '', metodo: (extra && extra.metodo) || '', protocolo: (extra && extra.protocolo) || '' };
+                id_muestra: (extra && extra.id_muestra) || '', metodo: (extra && extra.metodo) || '', protocolo: (extra && extra.protocolo) || '', volumen_l: extra ? num(extra.volumen_l) : null,
+                hora_inicio: (extra && extra.hora_inicio) || '' };
       f.resultado_txt = conc === null ? 'pendiente' : (f.menor_ld ? '< ' : '') + fmtN(conc) + ' mg/Nm³' +
         (f.conc_o2 !== null ? ' (' + fmtN(f.conc_o2) + ' al ' + fmtN(o2ref) + ' % O₂)' : '') + (tasa !== null ? ' · ' + fmtN(tasa) + ' mg/s' : '');
       if (conc === null) { f.obs = 'Pendiente resultado'; return f; }
@@ -259,7 +261,7 @@ var APP_CONFIG = (function () {
           else obs = 'Faltan T de gases y presión para normalizar';
         }
       }
-      var f = fila(pi.nombre, pi.key, c, c, num(it.lim_permiso), { ld: it.menor_ld === 'SI', obs: obs, id_muestra: it.id_muestra, metodo: it.metodo, protocolo: it.protocolo });
+      var f = fila(pi.nombre, pi.key, c, c, num(it.lim_permiso), { ld: it.menor_ld === 'SI', obs: obs, id_muestra: it.id_muestra, metodo: it.metodo, protocolo: it.protocolo, volumen_l: it.volumen_l, hora_inicio: it.hora_inicio });
       if (x !== null && c === null) { f.estado = 'PENDIENTE'; f.obs = obs; }
       if (f.menor_ld && c !== null) f.obs = (f.obs ? f.obs + '; ' : '') + 'tasa calculada con el LD (conservador)';
       filas.push(f);
@@ -300,7 +302,7 @@ var APP_CONFIG = (function () {
   }
 
   return {
-    version: '1.2.0',
+    version: '1.3.0',
     visible: visible,
     normas: NORMAS,
 
@@ -599,6 +601,11 @@ var APP_CONFIG = (function () {
           { id: 'condicion_res', label: 'Los resultados en masa/volumen están…', type: 'select', required: true,
             options: ['Referidos a 25 °C y 1 atm', 'En condiciones de muestreo (corregir con T y P)'],
             help: 'Las normas fijan los valores a 25 °C y 1 atm. Si el resultado está a condiciones de campo, la app lo corrige con la T y la P cargadas.' },
+          { id: 'n_cdc', label: 'N° de cadena de custodia', type: 'text', help: 'Agrupa las muestras en el certificado de cadena de custodia del informe' },
+          { id: 'laboratorio', label: 'Laboratorio analista', type: 'text', help: 'Vacío si todo es lectura directa' },
+          { id: 'envase', label: 'Tipo y material de envase / soporte', type: 'text', help: 'Ej.: filtro de fibra de vidrio 47 mm, tubo de carbón activado, bolsa Tedlar' },
+          { id: 'transporte', label: 'Condiciones de transporte y almacenamiento', type: 'select', options: ['Refrigerada', 'Temperatura ambiente', 'No aplica (lectura directa)'] },
+          { id: 'condicion_muestra', label: 'Condición de las muestras', type: 'select', options: ['Buena', 'Regular', 'Mala'] },
           { id: 'parametros', label: 'Parámetros medidos', type: 'group', min: 1, max: 40, itemLabel: 'Parámetro', campos: [
             { id: 'parametro', label: 'Parámetro', type: 'select', options: NORMAS.PARAM_LABELS, required: true },
             { id: 'nombre_otro', label: 'Nombre del parámetro', type: 'text', required: true, showIf: { campo: 'parametro', eq: 'Otro (cargar nombre y PM)' } },
@@ -610,7 +617,8 @@ var APP_CONFIG = (function () {
             { id: 'valor', label: 'Resultado', type: 'number', min: 0, help: 'Vacío = pendiente de laboratorio' },
             { id: 'menor_ld', label: '¿Resultado menor al límite de detección?', type: 'select', options: ['NO', 'SI'], help: 'Si es SI, cargar el LD como resultado' },
             { id: 'unidad', label: 'Unidad', type: 'select', options: ['µg/m³', 'mg/m³', 'ppm', 'ppb', 'mg/cm²'], required: true },
-            { id: 'id_muestra', label: 'ID de muestra / N° CDC', type: 'text' },
+            { id: 'id_muestra', label: 'ID de muestra', type: 'text' },
+            { id: 'protocolo', label: 'N° de protocolo del laboratorio', type: 'text' },
             { id: 'metodo', label: 'Método', type: 'text', help: 'Ej.: EPA 40 CFR 50 Ap. J, NIOSH 1501, celda electroquímica' },
             { id: 'volumen_l', label: 'Volumen muestreado', unit: 'L', type: 'number', min: 0 },
             { id: 'hora_inicio', label: 'Hora de inicio', type: 'text' },
@@ -672,11 +680,16 @@ var APP_CONFIG = (function () {
             { id: 'lim_permiso', label: 'Límite autorizado (LEGA/DISPO/permiso)', unit: 'mg/Nm³', type: 'number', min: 0 },
             { id: 'id_muestra', label: 'ID de muestra', type: 'text' },
             { id: 'metodo', label: 'Método', type: 'text', help: 'Ej.: EPA 201A, EPA EMC 0029, NIOSH 1501' },
-            { id: 'protocolo', label: 'N° de protocolo / CDC', type: 'text' },
+            { id: 'protocolo', label: 'N° de protocolo del laboratorio', type: 'text' },
             { id: 'volumen_l', label: 'Volumen muestreado', unit: 'L', type: 'number', min: 0 },
             { id: 'hora_inicio', label: 'Hora de inicio', type: 'text' },
             { id: 'hora_fin', label: 'Hora de fin', type: 'text' }
           ] },
+          { id: 'n_cdc', label: 'N° de cadena de custodia', type: 'text', help: 'Agrupa las muestras en el certificado de cadena de custodia del informe' },
+          { id: 'laboratorio', label: 'Laboratorio analista', type: 'text', help: 'Vacío si todo es lectura directa' },
+          { id: 'envase', label: 'Tipo y material de envase / soporte', type: 'text', help: 'Ej.: filtro de fibra de vidrio 47 mm, tubo de carbón activado, bolsa Tedlar' },
+          { id: 'transporte', label: 'Condiciones de transporte y almacenamiento', type: 'select', options: ['Refrigerada', 'Temperatura ambiente', 'No aplica (lectura directa)'] },
+          { id: 'condicion_muestra', label: 'Condición de las muestras', type: 'select', options: ['Buena', 'Regular', 'Mala'] },
           { id: 'opacidad', label: 'Opacidad', unit: '%', type: 'number', min: 0, max: 100 },
           { id: 'ringelmann', label: 'Escala de Ringelmann (máximo observado)', type: 'select', options: ['0', '1', '2', '3', '4', '5'] },
           { id: 'ringelmann_min', label: 'Minutos con ese Ringelmann en 1 h de observación', unit: 'min', type: 'number', min: 0, max: 60 }

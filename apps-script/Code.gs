@@ -11,8 +11,10 @@ var MAX_FAILS = 5;                  // intentos de login antes de bloquear
 var LOCK_SECONDS = 900;             // bloqueo 15 min
 var MAX_FOTOS = 4;
 var ROLES = ['admin', 'tecnico', 'lector'];
-var SH = { USERS: 'Usuarios', CLIENTES: 'Clientes', INSTR: 'Instrumentos', AUDIT: 'Auditoria' };
+var SH = { USERS: 'Usuarios', CLIENTES: 'Clientes', INSTR: 'Instrumentos', AUDIT: 'Auditoria', AJUSTES: 'Ajustes', INFORMES: 'Informes' };
 var USER_HEADERS = ['Usuario', 'Nombre', 'Rol', 'Activo', 'PinHash', 'Salt', 'Ultimo acceso', 'Creado'];
+var CLIENTE_HEADERS = ['Cliente', 'Establecimiento', 'Dirección', 'Localidad', 'Contacto', 'CUIT', 'Id establecimiento', 'Código postal', 'Provincia', 'Teléfono'];
+var INSTR_HEADERS = ['Instrumento', 'Marca / Modelo', 'N° serie', 'Fecha calibración', 'Vencimiento calibración', 'Certificado (link)', 'Activo', 'N° certificado', 'Ente calibrador'];
 var COL_JSON = 'Datos (JSON)';      // valores crudos de cada registro: permiten recalcular y armar informes
 
 /* ======================= Web app ======================= */
@@ -90,9 +92,11 @@ function resetearPinAdmin() {
 
 function ensureSheets_(ss) {
   ensureHeaders_(ss, SH.USERS, USER_HEADERS);
-  ensureHeaders_(ss, SH.CLIENTES, ['Cliente', 'Establecimiento', 'Dirección', 'Localidad', 'Contacto']);
-  ensureHeaders_(ss, SH.INSTR, ['Instrumento', 'Marca / Modelo', 'N° serie', 'Fecha calibración', 'Vencimiento calibración', 'Certificado (link)', 'Activo']);
+  ensureHeaders_(ss, SH.CLIENTES, CLIENTE_HEADERS);
+  ensureHeaders_(ss, SH.INSTR, INSTR_HEADERS);
   ensureHeaders_(ss, SH.AUDIT, ['Fecha', 'Usuario', 'Acción', 'Detalle']);
+  ensureHeaders_(ss, SH.INFORMES, ['Fecha', 'Usuario', 'Tipo', 'Cliente', 'Establecimiento', 'Protocolo', 'Registros', 'URL']);
+  ensureAjustes_(ss);
   var tipos = cfg_().tipos;
   Object.keys(tipos).forEach(function (k) { ensureHeaders_(ss, tipos[k].hoja, recordHeaders_(k)); });
 }
@@ -413,198 +417,7 @@ function list_(s, p) {
 
 /* ======================= Informes (ambiente – aire) ======================= */
 
-var INFORME_TIPOS = {
-  calidad_aire: { titulo: 'Evaluación de Calidad de Aire', marco: 'ca', sigla: 'CA' },
-  emisiones: { titulo: 'Evaluación de Efluentes Gaseosos', marco: 'eg', sigla: 'EG' }
-};
-
-/**
- * Arma un borrador de informe en una planilla nueva (carpeta "Informes") con los registros de un cliente.
- * Recalcula cada registro con la configuración vigente a partir de la columna "Datos (JSON)".
- * payload: { tipo, cliente, establecimiento?, desde?: 'yyyy-MM-dd', hasta?: 'yyyy-MM-dd' }
- */
-function informe_(s, p) {
-  requireRole_(s, ['admin', 'tecnico']);
-  var c = cfg_(), N = c.normas, def = INFORME_TIPOS[p.tipo], t = c.tipos[p.tipo];
-  if (!def || !t) throw appErr_('VALIDATION', 'Tipo de informe inválido');
-  var cliente = String(p.cliente || '').trim(), estab = String(p.establecimiento || '').trim();
-  if (!cliente) throw appErr_('VALIDATION', 'Indicá el cliente');
-  var desde = p.desde ? new Date(String(p.desde) + 'T00:00:00') : null, hasta = p.hasta ? new Date(String(p.hasta) + 'T23:59:59') : null;
-  if ((desde && isNaN(desde)) || (hasta && isNaN(hasta))) throw appErr_('VALIDATION', 'Fechas inválidas');
-
-  var sh = ss_().getSheetByName(t.hoja);
-  if (!sh || sh.getLastRow() < 2) throw appErr_('VALIDATION', 'No hay registros cargados de ' + t.nombre);
-  var headers = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0], ix = {};
-  headers.forEach(function (h, i) { ix[h] = i; });
-  var com = {}; c.comunes.forEach(function (f) { com[f.id] = f; });
-  var cCli = ix[colLabel_(com.cliente)], cEst = ix[colLabel_(com.establecimiento)], cFec = ix[colLabel_(com.fecha_medicion)];
-  function norm(x) { return String(x || '').trim().toLowerCase(); }
-
-  var regs = [];
-  sh.getRange(2, 1, sh.getLastRow() - 1, headers.length).getValues().forEach(function (r) {
-    if (!r[ix['ID']] || norm(r[cCli]) !== norm(cliente)) return;
-    if (estab && norm(r[cEst]) !== norm(estab)) return;
-    if (s.rol === 'tecnico' && String(r[ix['Usuario']]) !== s.u) return;
-    var f = r[cFec] instanceof Date ? r[cFec] : new Date(r[cFec]);
-    if (desde && f < desde) return;
-    if (hasta && f > hasta) return;
-    var v; try { v = JSON.parse(String(r[ix[COL_JSON]] || '')); } catch (e) { v = null; }
-    if (!v) return;
-    regs.push({ v: v, fecha: f, res: t.calc(v) || {}, tecnico: String(r[ix['Nombre']] || r[ix['Usuario']]) });
-  });
-  if (!regs.length) throw appErr_('VALIDATION', 'No hay registros de ' + cliente + (estab ? ' – ' + estab : '') + ' en ese período (los cargados antes de la v1.2.0 no tienen datos para informe)');
-  regs.sort(function (a, b) { return a.fecha - b.fecha; });
-
-  var fechas = regs.map(function (x) { return fmtDate_(x.fecha); }).filter(function (x, i, a) { return a.indexOf(x) === i; });
-  var jurs = regs.map(function (x) { return N.jurKey(x.v.jurisdiccion); }).filter(function (x, i, a) { return x && a.indexOf(x) === i; });
-  var est0 = regs[0].v.establecimiento || estab;
-  cliente = regs[0].v.cliente || cliente;                // nombre tal como se cargó, no como se tipeó en el filtro
-  var dir = datosCliente_(cliente, est0);
-
-  var nombre = 'Informe ' + def.sigla + ' – ' + cliente + (est0 ? ' – ' + est0 : '') + ' – ' + fechas[0] + (fechas.length > 1 ? ' a ' + fechas[fechas.length - 1] : '');
-  var out = SpreadsheetApp.create(nombre);
-  var root = DriveApp.getFolderById(PropertiesService.getScriptProperties().getProperty('ROOT_ID'));
-  DriveApp.getFileById(out.getId()).moveTo(subfolder_(root, 'Informes'));
-
-  // --- Hoja Resumen
-  var res = out.getSheets()[0]; res.setName('Resumen');
-  var cab = [
-    [def.titulo, ''],
-    ['Empresa', cliente], ['Establecimiento', est0], ['Dirección', dir],
-    ['Fecha(s) de monitoreo', fechas.join(', ')],
-    ['Técnico(s)', regs.map(function (x) { return x.tecnico; }).filter(function (x, i, a) { return a.indexOf(x) === i; }).join(', ')],
-    ['Jurisdicción', jurs.map(function (j) { return N.JUR[j]; }).join(' · ')]
-  ];
-  jurs.forEach(function (j) { cab.push(['Marco legal (' + j + ')', N.MARCO[j][def.marco]]); });
-  cab.push(['Generado', fmt_(new Date()) + ' por ' + s.nombre + ' – app v' + c.version + '. BORRADOR: revisar antes de emitir.']);
-  writeBlock_(res, 1, cab);
-  res.getRange(1, 1).setFontWeight('bold');
-
-  var tabla = p.tipo === 'emisiones' ? tablaEmisiones_(regs) : tablaCalidadAire_(regs);
-  var r0 = cab.length + 2;
-  writeBlock_(res, r0, tabla);
-  res.getRange(r0, 1, 1, tabla[0].length).setFontWeight('bold').setBackground('#e8f0e8');
-  res.setFrozenRows(0);
-
-  // --- Hoja Datos de campo
-  var campo = out.insertSheet('Datos de campo');
-  var dc = p.tipo === 'emisiones' ? camposEmisiones_(regs) : camposCalidadAire_(regs);
-  writeBlock_(campo, 1, dc);
-  campo.getRange(1, 1, 1, dc[0].length).setFontWeight('bold').setBackground('#e8f0e8');
-
-  // --- Hoja Conclusiones
-  var con = out.insertSheet('Conclusiones');
-  var cc = conclusiones_(regs, p.tipo, jurs, N);
-  writeBlock_(con, 1, cc);
-  con.getRange(1, 1, 1, cc[0].length).setFontWeight('bold').setBackground('#e8f0e8');
-
-  audit_(s.u, 'informe', t.hoja + ' ' + cliente + ' ' + fechas.join(','));
-  var nf = tabla.length - 1;
-  return { url: out.getUrl(), nombre: nombre, registros: regs.length, filas: nf };
-}
-
-function datosCliente_(cliente, estab) {
-  var rows = ss_().getSheetByName(SH.CLIENTES).getDataRange().getValues().slice(1);
-  var k = cliente.trim().toLowerCase(), e = String(estab || '').trim().toLowerCase();
-  var m = rows.filter(function (r) { return String(r[0]).trim().toLowerCase() === k && (!e || String(r[1]).trim().toLowerCase() === e); })[0]
-       || rows.filter(function (r) { return String(r[0]).trim().toLowerCase() === k; })[0];
-  return m ? [m[2], m[3]].filter(function (x) { return x; }).join(', ') : '';
-}
-
-/** Escribe una matriz (rellena filas cortas) y evita que un texto se interprete como fórmula. */
-function writeBlock_(sh, row, m) {
-  var w = Math.max.apply(null, m.map(function (x) { return x.length; }));
-  var vals = m.map(function (x) {
-    var y = x.slice(); while (y.length < w) y.push('');
-    return y.map(function (z) { return (z === null || z === undefined) ? '' : (typeof z === 'string' && /^[=+\-@]/.test(z) ? "'" + z : z); });
-  });
-  sh.getRange(row, 1, vals.length, w).setValues(vals);
-}
-
-function tablaCalidadAire_(regs) {
-  var t = [['Fecha', 'Punto', 'Ubicación', 'Coordenadas', 'Parámetro', 'Período', 'Origen', 'ID muestra', 'Resultado', 'Unidad',
-            'Resultado a 25 °C y 1 atm (µg/m³)', 'Valor de comparación', 'Unidad', 'Norma / tabla', '% del valor', 'Evaluación', 'Observaciones', 'Método']];
-  regs.forEach(function (x) {
-    (x.res.filas || []).forEach(function (f) {
-      t.push([fmt_(x.fecha), x.v.punto || x.v.sector || '', x.v.ubicacion || '', x.v.coordenadas || '', f.parametro, f.periodo, f.modo,
-              f.id_muestra, f.resultado === null ? 'Pendiente' : (f.menor_ld ? '< ' + f.resultado : f.resultado), f.unidad, f.ug25,
-              f.limite, f.unidad_limite, f.tabla, f.pct, f.estado, f.obs, f.metodo]);
-    });
-  });
-  return t;
-}
-
-function tablaEmisiones_(regs) {
-  var t = [['Fecha', 'Conducto', 'Fuente', 'Parámetro', 'Concentración (mg/Nm³)', 'Conc. corregida por O₂ (mg/Nm³)', 'Caudal (Nm³/h)',
-            'Tasa de emisión (mg/s)', 'Tasa de emisión (kg/h)', 'Valor de comparación', 'Unidad', 'Norma / tabla', '% del valor', 'Evaluación',
-            'Observaciones', 'ID muestra / protocolo', 'Método']];
-  regs.forEach(function (x) {
-    (x.res.filas || []).forEach(function (f) {
-      var conc = f.unidad === 'mg/Nm³' ? (f.resultado === null ? 'Pendiente' : (f.menor_ld ? '< ' + f.resultado : f.resultado)) : f.resultado_txt;
-      t.push([fmt_(x.fecha), x.v.conducto, x.v.fuente, f.parametro, conc, f.conc_o2, f.caudal_nm3h, f.tasa_mgs, f.tasa_kgh,
-              f.limite, f.unidad_limite, f.tabla, f.pct, f.estado, f.obs,
-              [f.id_muestra, f.protocolo].filter(function (z) { return z; }).join(' / '), f.metodo]);
-    });
-  });
-  return t;
-}
-
-function camposCalidadAire_(regs) {
-  var t = [['Fecha', 'Punto', 'Ubicación', 'Coordenadas', 'T (°C)', 'P (hPa)', 'HR (%)', 'Viento (km/h)', 'Dirección del viento',
-            'Condición de los resultados', 'Instrumento', 'N° serie', 'Calibración', 'Técnico', 'Condiciones', 'Observaciones']];
-  regs.forEach(function (x) {
-    var v = x.v;
-    t.push([fmt_(x.fecha), v.punto || v.sector || '', v.ubicacion, v.coordenadas, v.temp_c, v.presion_hpa, v.hr, v.viento_vel, v.viento_dir,
-            v.condicion_res, v.instrumento, v.n_serie, v.fecha_calibracion, x.tecnico, v.condiciones, v.observaciones]);
-  });
-  return t;
-}
-
-function camposEmisiones_(regs) {
-  var t = [['Fecha', 'Conducto', 'Fuente', 'Combustible', 'Coordenadas', 'Altura (m)', 'Sección', 'Diámetro / lados (m)', 'Área (m²)', 'OTM (mm)',
-            'Sombrerete', 'Acceso seguro', 'Velocidad media (m/s)', 'T gases (°C)', 'Caudal real (m³/s)', 'Caudal normalizado (Nm³/h)', 'O₂ medio (%)',
-            'Humedad gases (%)', 'T ambiente (°C)', 'P (hPa)', 'HR (%)', 'Viento', 'Horas/día', 'Opacidad (%)', 'Ringelmann',
-            'Instrumento', 'N° serie', 'Calibración', 'Técnico', 'Notas del cálculo', 'Observaciones']];
-  regs.forEach(function (x) {
-    var v = x.v, o = x.res.salidas || {};
-    t.push([fmt_(x.fecha), v.conducto, v.fuente, v.combustible, v.coordenadas, v.altura_m, v.forma,
-            v.forma === 'Rectangular' ? v.lado_a_m + ' × ' + v.lado_b_m : v.diametro_m, o.area_m2, v.otm_mm, v.sombrerete, v.acceso,
-            o.vel_media, o.temp_gas_media, o.caudal_m3s, o.caudal_nm3h, o.o2_medio, v.humedad_gas, v.temp_amb_c, v.presion_hpa, v.hr_amb, v.viento,
-            v.horas_dia, v.opacidad, v.ringelmann, v.instrumento, v.n_serie, v.fecha_calibracion, x.tecnico, (x.res.notas || []).join('; '), v.observaciones]);
-  });
-  return t;
-}
-
-/** Una conclusión por parámetro (y período): cumple / no cumple (dónde) / sin valor / pendiente. */
-function conclusiones_(regs, tipo, jurs, N) {
-  var g = {}, orden = [];
-  regs.forEach(function (x) {
-    (x.res.filas || []).forEach(function (f) {
-      var k = f.parametro + (f.periodo ? ' (' + f.periodo + ')' : '');
-      if (!g[k]) { g[k] = []; orden.push(k); }
-      g[k].push({ f: f, donde: tipo === 'emisiones' ? x.v.conducto : (x.v.punto || x.v.sector || '') + (x.v.ubicacion ? ' – ' + x.v.ubicacion : '') });
-    });
-  });
-  var t = [['Parámetro', 'Conclusión', 'Detalle']];
-  orden.forEach(function (k) {
-    var L = g[k], no = L.filter(function (z) { return z.f.estado === 'NO'; }), pe = L.filter(function (z) { return z.f.estado === 'PENDIENTE'; });
-    var si = L.filter(function (z) { return z.f.estado === 'SI'; }), tabla = (si[0] || no[0] || {}).f;
-    var ref = tabla && tabla.tabla ? tabla.tabla : '';
-    var concl, det = '';
-    if (no.length) { concl = 'No cumple' + (ref ? ' con ' + ref : ''); det = 'Supera en: ' + no.map(function (z) { return z.donde + ' (' + z.f.resultado_txt + ')'; }).join('; '); }
-    else if (pe.length) { concl = 'Pendiente'; det = pe.map(function (z) { return z.donde + ': ' + z.f.obs; }).join('; '); }
-    else if (si.length) { concl = 'Cumple' + (ref ? ' con ' + ref : ''); var mx = Math.max.apply(null, si.map(function (z) { return z.f.pct === null ? 0 : z.f.pct; }));
-      det = si.some(function (z) { return z.f.pct !== null; }) ? 'Máximo: ' + String(mx).replace('.', ',') + ' % del valor' : 'Resultados < LD'; }
-    else { concl = 'Sin valor de comparación'; det = L[0].f.obs; }
-    t.push([k, concl, det]);
-  });
-  if (tipo === 'emisiones') {
-    t.push(['', '', '']);
-    jurs.forEach(function (j) { t.push(['Nota (' + j + ')', N.MARCO[j].eg, '']); });
-    if (jurs.indexOf('PBA') >= 0) t.push(['Modelación', 'Las tasas de emisión (mg/s) de la hoja Resumen son el insumo del modelo de dispersión (Res. 559/19).', 'Los resultados < LD se calculan con el LD (criterio conservador).']);
-  }
-  return t;
-}
+/* Informes: ver Informe.gs */
 
 /* ======================= Utilidades ======================= */
 
