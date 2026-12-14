@@ -157,3 +157,25 @@ La estructura sigue los modelos de informe CA y EG de Sí Consultores (PBA y CAB
 - Una determinación de laboratorio sin N° de protocolo, o una calibración vencida, no frena el informe: se informa como aviso. El informe no debe emitirse con avisos abiertos.
 - Si la fecha de calibración cargada en campo no coincide con la del registro de instrumentos, se informa como aviso.
 - La conclusión se redacta a partir de los resultados: SUPERAN / NO SUPERAN, lista de pendientes y parámetros sin valor norma. Para EG en PBA se agrega la nota de modelación (Res. 559/19). El texto adicional del técnico va debajo.
+
+## Res. 559/19, Anexo III: Etapa I (sondeo simple), comparada con el modelo Excel de Sí Consultores
+
+Ecuaciones leídas de la imagen del texto oficial (páginas 7 a 9 de 35 del Anexo):
+
+| Paso | Res. 559/19 | Modelo "Conducto n" | Comentario |
+|---|---|---|---|
+| Empuje | Fb = g·Vs·ds²·(Ts−Ta)/(4·Ts), con Ta = 293 K | Igual | OK |
+| Elevación de la pluma | Fb < 55: uΔh = 21,4·Fb^(3/4). Fb ≥ 55: uΔh = 38,7·Fb^**(3/4)** (así figura) | Fb ≥ 55: 38,7·Fb^**0,6** | La norma impresa repite el exponente 3/4. La fórmula de Briggs, de la que viene el coeficiente 38,7, usa 0,6. Con 0,6 la pluma sube menos y la concentración es mayor (más conservador). **Decidir y dejar escrito el criterio** |
+| Δh nulo | Δh = 0 si Ts < Ta **o el conducto tiene sombrerete** | No verificado en la planilla | Revisar que el modelo lo aplique |
+| Altura efectiva | he = hch + Δh, para u = 1, 2, 3, 5 y 10 m/s | Igual | Método no válido si he < 10 m o si la pluma intercepta el terreno |
+| Concentración relativa | Cu/Q = 0,0414·he^−1,5; C/Q = (Cu/Q)/u | Igual | En la imagen falta el signo del exponente; −1,5 es el valor físico |
+| C1 | 2·Q·máx(C/Q) (factor de seguridad 2) | Igual | Las chimeneas se suman |
+| Otros períodos | 15 min ×1,5 · 3 h ×0,9 · 8 h ×0,7 · 24 h ×0,4 · 3 meses ×0,12 · 1 año ×0,08 | Sin 15 min | Agregar 15 min si se compara con un valor de 15 min |
+| 30 % | Dividir por 0,30 y comparar con el valor de Tabla A | Igual | |
+| Fondo | Cmáx = Cp + Cb (concentración de fondo, si corresponde) | No incluye fondo | Agregar si hay datos de calidad de aire de fondo |
+
+**OTM (Anexo IV), aplicado en la app:**
+- **Diámetro:** al menos 100 mm si solo se miden gases de combustión; al menos 150 mm si se muestrean otros analitos.
+- **Ubicación recomendada:** 8 D aguas abajo y 2 D aguas arriba de la última y la próxima perturbación.
+- **Ubicación mínima:** 2 D aguas abajo y 0,5 D aguas arriba.
+- **Plataforma:** el OTM debe quedar a 1,2–1,6 m del piso de la plataforma.

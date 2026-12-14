@@ -1,5 +1,7 @@
 # Biblioteca normativa recibida (estado al 14/12/2026)
 
+Agua y suelo: **en pausa**. Los textos quedan catalogados para cuando se retome.
+
 Textos que entregó el usuario, qué cubren y dónde se usan o se van a usar.
 
 | Norma | Tema | Uso en la app | Estado |
@@ -16,3 +18,8 @@ Textos que entregó el usuario, qué cubren y dónde se usan o se van a usar.
 | Res. 471/APrA/17 (CABA) | Vuelco de remediación de agua subterránea | Futuro módulo de efluentes (caso particular) | Transcripto. Remite a resoluciones ACUMAR anteriores |
 | Código Alimentario Argentino, Cap. XII | Agua potable (art. 982 y siguientes) | Futuro módulo de agua de consumo | Sin cargar |
 | Res. 60/2025 (PBA), Anexo 1 | Catálogo de residuos no especiales (basado en LER) | Futuro módulo de residuos | Sin cargar |
+| Res. OPDS 559/19 (PBA, LEGA), texto completo | Trámite LEGA, modelación por Etapas I a III (Anexo III), OTM y plataformas (Anexo IV) | Aptitud del conducto en EG; futura Etapa I | OTM y distancias aplicados en la app (v1.3.0). Etapa I transcripta en `criterios-normativos.md` |
+| Detalle de OTM según Res. 559/19 | Ubicación y dimensiones de OTM y plataforma | EG: aptitud del conducto | Aplicado |
+| Dec. 198/06 (CABA) | Reglamentación de la Ley 1356 | EG/CA CABA | Mismo archivo que el ya recibido |
+| Res. 79.179/90 (ex OSN), texto actualizado | Vuelcos a colectora cloacal (AySA) | Futuro módulo de efluentes (en pausa) | Sin cargar |
+| Dec. 351/79 (Ley 19.587) | Higiene y seguridad | Higiene (en pausa) | Ya usado en carga térmica, ruido y contaminantes |

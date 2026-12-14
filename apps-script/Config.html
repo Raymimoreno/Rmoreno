@@ -293,7 +293,12 @@ var APP_CONFIG = (function () {
     // Aptitud del conducto (observaciones, no cambia el resultado)
     var apt = [];
     if (v.sombrerete === 'SI') apt.push('descarga con sombrerete u obstáculo');
-    if (num(v.otm_mm) !== null && num(v.otm_mm) < 100) apt.push('OTM menor a 100 mm');
+    // Res. 559/19 Anexo IV: OTM ≥ 100 mm si solo se miden gases de combustión; ≥ 150 mm si se muestrean otros analitos
+    var otmMin = (v.analitos || []).some(function (it) { return it.parametro; }) ? 150 : 100;
+    if (num(v.otm_mm) !== null && num(v.otm_mm) < otmMin) apt.push('OTM menor a ' + otmMin + ' mm' + (otmMin === 150 ? ' (se muestrean analitos además de gases de combustión)' : ''));
+    var dAbajo = num(v.d_aguas_abajo), dArriba = num(v.d_aguas_arriba);
+    if ((dAbajo !== null && dAbajo < 2) || (dArriba !== null && dArriba < 0.5)) apt.push('OTM fuera de la ubicación mínima (2 D aguas abajo y 0,5 D aguas arriba de perturbaciones)');
+    else if ((dAbajo !== null && dAbajo < 8) || (dArriba !== null && dArriba < 2)) notas.push('OTM entre el mínimo y la ubicación recomendada (8 D aguas abajo / 2 D aguas arriba): verificar representatividad');
     if (v.acceso === 'NO') apt.push('sin acceso o plataforma seguros');
     if (apt.length) notas.push('Conducto a adecuar (' + (jur === 'CABA' ? 'Dec. 198/06 art. 23' : 'Dec. 1074/18 art. 13 y Res. 559/19 Anexo IV') + '): ' + apt.join(', '));
 
@@ -646,7 +651,11 @@ var APP_CONFIG = (function () {
           { id: 'diametro_m', label: 'Diámetro interno', unit: 'm', type: 'number', min: 0, required: true, showIf: { campo: 'forma', eq: 'Circular' } },
           { id: 'lado_a_m', label: 'Lado A interno', unit: 'm', type: 'number', min: 0, required: true, showIf: { campo: 'forma', eq: 'Rectangular' } },
           { id: 'lado_b_m', label: 'Lado B interno', unit: 'm', type: 'number', min: 0, required: true, showIf: { campo: 'forma', eq: 'Rectangular' } },
-          { id: 'otm_mm', label: 'Diámetro interno de los orificios de muestreo (OTM)', unit: 'mm', type: 'number', min: 0 },
+          { id: 'otm_mm', label: 'Diámetro interno de los orificios de muestreo (OTM)', unit: 'mm', type: 'number', min: 0, help: 'Res. 559/19: ≥ 100 mm solo gases de combustión; ≥ 150 mm si se muestrean otros analitos' },
+          { id: 'd_aguas_abajo', label: 'Distancia del OTM a la última perturbación (aguas abajo)', unit: 'diámetros', type: 'number', min: 0,
+            help: 'Res. 559/19: recomendado ≥ 8 D; mínimo 2 D' },
+          { id: 'd_aguas_arriba', label: 'Distancia del OTM a la próxima perturbación o salida (aguas arriba)', unit: 'diámetros', type: 'number', min: 0,
+            help: 'Res. 559/19: recomendado ≥ 2 D; mínimo 0,5 D' },
           { id: 'sombrerete', label: '¿Descarga con sombrerete u obstáculo?', type: 'select', options: ['NO', 'SI'] },
           { id: 'acceso', label: '¿Acceso y plataforma seguros?', type: 'select', options: ['SI', 'NO'] },
           { id: 'temp_amb_c', label: 'Temperatura ambiente', unit: '°C', type: 'number', min: -30, max: 60 },
