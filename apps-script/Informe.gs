@@ -2,13 +2,17 @@
  * Informes de Ambiente (calidad de aire y emisiones gaseosas).
  * Estructura tomada de los modelos de informe de Sí Consultores (CA/EG, PBA y CABA):
  *   1 Carátula · 2 Portada (solicitante, objetivo, marco legal) · 3 Cuerpo (evaluación, extracción, datos ambientales, equipos)
- *   4 Resumen y conclusiones · 5 Cadena de custodia · 6 Protocolos de informe · 7 Certificados de calibración
+ *   4 Resumen y conclusiones · [Etapa 1, solo EG de PBA] · 5 Cadena de custodia · 6 Protocolos de informe · 7 Certificados de calibración
+ *   N° de informe: DDMMAAAA-07-n (07 Medio Ambiente; 02 Higiene).
  * Los datos fijos de la consultora salen de la hoja "Ajustes"; los del cliente, de la hoja "Clientes".
  */
 
 var INFORME_TIPOS = {
-  calidad_aire: { titulo: 'Evaluación de Calidad de Aire', marco: 'ca', sigla: 'CA', cuerpo: 'aire' },
-  emisiones: { titulo: 'Evaluación de Efluentes Gaseosos', marco: 'eg', sigla: 'EG', cuerpo: 'aire' }
+  calidad_aire: { titulo: 'Evaluación de Calidad de Aire', marco: 'ca', sigla: 'CA', depto: '07', cuerpo: 'aire' },
+  emisiones: { titulo: 'Evaluación de Efluentes Gaseosos', marco: 'eg', sigla: 'EG', depto: '07', cuerpo: 'aire' }
+};
+/** Departamentos para la numeración de informes (Sí Consultores). */
+var DEPTOS_ = { '02': 'Higiene y Seguridad', '07': 'Medio Ambiente'
 };
 
 var AJUSTES_DEF = [
@@ -89,7 +93,7 @@ function informe_(s, p) {
   var est0 = regs[0].v.establecimiento || estab;
   var cli = datosCliente_(cliente, est0);
   var fechas = uniq_(regs.map(function (x) { return fmtDia_(x.fecha); }));
-  var protocolo = siguienteProtocolo_(def.sigla, regs[0].fecha);
+  var protocolo = siguienteProtocolo_(def.depto, regs[0].fecha);
   var ctx = { s: s, c: c, N: N, def: def, tipo: p.tipo, regs: regs, A: A, jurs: jurs, cliente: cliente, est: est0, cli: cli,
               fechas: fechas, protocolo: protocolo, objetivo: String(p.objetivo || '').trim(), conclusion: String(p.conclusion || '').trim(),
               instr: instrumentosPorSerie_(), avisos: [] };
@@ -108,6 +112,7 @@ function informe_(s, p) {
   hojaPortada_(out, ctx);
   hojaCuerpo_(out, ctx);
   hojaResumen_(out, ctx);
+  if (p.tipo === 'emisiones') hojaEtapa1_(out, ctx);   // solo conductos de PBA; en CABA se omite (criterio Sí Consultores)
   hojaCadena_(out, ctx);
   hojaProtocolos_(out, ctx);
   hojaCertificados_(out, ctx);
@@ -143,9 +148,12 @@ function registrosInforme_(s, t, c, cliente, estab, desde, hasta) {
   return regs;
 }
 
-/** "CA 02072026-1": sigla, fecha del primer monitoreo (ddmmaaaa) y correlativo del día. */
-function siguienteProtocolo_(sigla, fecha) {
-  var base = sigla + ' ' + Utilities.formatDate(fecha, Session.getScriptTimeZone(), 'ddMMyyyy') + '-';
+/**
+ * N° de informe: DDMMAAAA-DD-n. Fecha del primer monitoreo, departamento (02 Higiene, 07 Medio Ambiente)
+ * y correlativo por fecha y departamento (CA y EG comparten la numeración de 07).
+ */
+function siguienteProtocolo_(depto, fecha) {
+  var base = Utilities.formatDate(fecha, Session.getScriptTimeZone(), 'ddMMyyyy') + '-' + depto + '-';
   var sh = ss_().getSheetByName(SH.INFORMES), n = 0;
   if (sh && sh.getLastRow() > 1) sh.getRange(2, 6, sh.getLastRow() - 1, 1).getValues().forEach(function (r) {
     var x = String(r[0]); if (x.indexOf(base) === 0) n = Math.max(n, parseInt(x.slice(base.length), 10) || 0);
@@ -326,6 +334,147 @@ function hojaResumen_(out, X) {
            { wrap: true, size: 9, italic: true, h: 30 });
 }
 
+/* ======================= Etapa I (Res. OPDS 559/19, Anexo III) – solo PBA ======================= */
+
+var ETAPA1_ = {
+  Ta: 293, g: 9.81, us: [1, 2, 3, 5, 10],
+  // Factores de conversión de la media horaria máxima a otros tiempos de promedio (7° paso)
+  factores: { '15 min': 1.5, '1 h': 1, '3 h': 0.9, '8 h': 0.7, '24 h': 0.4, '3 meses': 0.12, '1 año': 0.08 }
+};
+
+/**
+ * Cálculo puro de la Etapa I para un conducto.
+ * c = { hch, ds, vs, tsC, sombrerete, tasas: {clave: mg/s} } → { fb, uDh, filas por u, maxCQ, valido, motivo, c1h: {clave: µg/m³} }
+ * Criterios Sí Consultores: Ta = 293 K (fijo por norma); Fb ≥ 55 → 38,7·Fb^0,6 (Briggs, más conservador que el 3/4 impreso);
+ * sombrerete o Ts ≤ Ta → Δh = 0; altura efectiva < 10 m → método no aplicable.
+ */
+function etapa1Conducto_(c) {
+  var E = ETAPA1_, out = { faltan: [] };
+  ['hch', 'ds', 'vs', 'tsC'].forEach(function (k) { if (c[k] === null || c[k] === undefined || isNaN(c[k])) out.faltan.push(k); });
+  if (out.faltan.length) return out;
+  var Ts = c.tsC + 273.15;
+  out.Ts = Ts;
+  out.sinElevacion = !!c.sombrerete || Ts <= E.Ta;
+  out.fb = out.sinElevacion ? 0 : E.g * c.vs * c.ds * c.ds * (Ts - E.Ta) / (4 * Ts);
+  out.uDh = out.sinElevacion ? 0 : (out.fb < 55 ? 21.4 * Math.pow(out.fb, 0.75) : 38.7 * Math.pow(out.fb, 0.6));
+  out.filas = E.us.map(function (u) {
+    var dh = out.uDh / u, he = c.hch + dh, cuq = 0.0414 * Math.pow(he, -1.5);
+    return { u: u, dh: dh, he: he, cuq: cuq, cq: cuq / u };
+  });
+  out.maxCQ = Math.max.apply(null, out.filas.map(function (f) { return f.cq; }));
+  out.heMin = Math.min.apply(null, out.filas.map(function (f) { return f.he; }));
+  out.valido = out.heMin >= 10;
+  out.c1h = {};
+  Object.keys(c.tasas || {}).forEach(function (k) { out.c1h[k] = 2 * c.tasas[k] * out.maxCQ * 1000; });   // mg/m³ → µg/m³
+  return out;
+}
+
+/** Clave de calidad de aire contra la que se compara cada contaminante emitido. */
+function claveCAEtapa1_(N, k) {
+  var ca = k === 'NOx' ? 'NO2' : k;
+  return N.periodosCA('PBA', ca).length ? ca : null;
+}
+
+function hojaEtapa1_(out, X) {
+  var regs = X.regs.filter(function (x) { return X.N.jurKey(x.v.jurisdiccion) === 'PBA'; });
+  if (!regs.length) return;
+  var N = X.N, E = ETAPA1_;
+  var H = hoja_(out, 'Etapa 1', X, [170, 90, 90, 90, 90, 90, 90, 90]);
+  parrafo_(H, 'MODELO DE DISPERSIÓN – ETAPA I (sondeo simple)', { size: 14, bold: true, align: 'center' });
+  parrafo_(H, 'Res. OPDS 559/19, Anexo III (Dec. 1074/18, Ley 5965). Modelo bigaussiano de peor caso: la concentración total estimada se compara con el 30 % del Valor Norma de la Tabla A / Nivel Guía de la Tabla B del Dec. 1074/18, Anexo III. ' +
+           'Si la supera, el resultado no implica incumplimiento: corresponde pasar a la Etapa II o III.', { wrap: true, size: 9, italic: true, h: 45 });
+  parrafo_(H, 'Supuestos: Ta = 293 K; u = 1, 2, 3, 5 y 10 m/s; uΔh = 21,4·Fb^0,75 (Fb < 55) o 38,7·Fb^0,6 (Fb ≥ 55); Δh = 0 con sombrerete o Ts ≤ Ta; ' +
+           'Cu/Q = 0,0414·he^-1,5; C(1 h) = 2·Q·máx(C/Q); sin concentración de fondo (Cb = 0) salvo indicación.', { wrap: true, size: 9, h: 40 });
+  H.row++;
+
+  var tot = {}, etapas = [], invalidos = [], porCond = [];
+  regs.forEach(function (x) {
+    var s = x.res.salidas || {}, v = x.v;
+    var ds = v.forma === 'Rectangular' ? (Number(v.lado_a_m) > 0 && Number(v.lado_b_m) > 0 ? Math.sqrt(4 * v.lado_a_m * v.lado_b_m / Math.PI) : null) : num_(v.diametro_m);
+    var tasas = {};
+    (x.res.filas || []).forEach(function (f) {
+      if (f.tasa_mgs === null || f.tasa_mgs === undefined || f.estado === 'PENDIENTE') return;
+      var k = claveCAEtapa1_(N, f.clave);
+      if (k) tasas[f.clave] = (tasas[f.clave] || 0) + f.tasa_mgs;
+    });
+    var r = etapa1Conducto_({ hch: num_(v.altura_m), ds: ds, vs: num_(s.vel_media), tsC: num_(s.temp_gas_media), sombrerete: v.sombrerete === 'SI', tasas: tasas });
+    var nom = v.conducto + (v.fuente ? ' – ' + v.fuente : '');
+    seccion_(H, nom);
+    if (r.faltan.length) {
+      parrafo_(H, 'Faltan datos para la Etapa I: ' + r.faltan.map(function (k) { return ({ hch: 'altura del conducto', ds: 'diámetro', vs: 'velocidad de gases', tsC: 'temperatura de gases' })[k]; }).join(', ') + '.', { wrap: true });
+      X.avisos.push('Etapa 1: faltan datos del conducto ' + v.conducto + '.');
+      H.row++; return;
+    }
+    if (v.forma === 'Rectangular') parrafo_(H, 'Conducto rectangular: se usa el diámetro equivalente ds = √(4·A/π).', { size: 9, italic: true });
+    tabla_(H, [['Dato', 'Valor'], ['Ta (K)', E.Ta], ['Ts (K)', redondeo_(r.Ts)], ['Ts (°C)', redondeo_(num_(s.temp_gas_media))], ['Diámetro ds (m)', redondeo_(ds)],
+               ['Altura hch (m)', num_(v.altura_m)], ['Velocidad Vs (m/s)', redondeo_(num_(s.vel_media))], ['Fb (m⁴/s³)', Number(r.fb.toPrecision(4))], ['uΔh (m²/s)', Number(r.uDh.toPrecision(4))]]
+      .concat(Object.keys(tasas).map(function (k) { return ['Q ' + k + ' (mg/s)', redondeo_(tasas[k])]; })));
+    if (r.sinElevacion) parrafo_(H, v.sombrerete === 'SI' ? 'Descarga con sombrerete: Δh = 0.' : 'Ts ≤ Ta: Δh = 0.', { size: 9, italic: true });
+    H.row++;
+    tabla_(H, [['u (m/s)'].concat(r.filas.map(function (f) { return f.u; })),
+               ['Δh (m)'].concat(r.filas.map(function (f) { return Number(f.dh.toFixed(2)); })),
+               ['he (m)'].concat(r.filas.map(function (f) { return Number(f.he.toFixed(2)); })),
+               ['C·u/Q'].concat(r.filas.map(function (f) { return Number(f.cuq.toPrecision(4)); })),
+               ['C/Q (s/m³)'].concat(r.filas.map(function (f) { return Number(f.cq.toPrecision(4)); }))]);
+    parrafo_(H, 'Máximo C/Q: ' + r.maxCQ.toPrecision(4) + ' s/m³', { bold: true });
+    if (!r.valido) {
+      parrafo_(H, 'ETAPA I NO APLICABLE: altura efectiva mínima ' + r.heMin.toFixed(2) + ' m (< 10 m). La Res. 559/19 indica que el método no debe utilizarse con fuentes de altura efectiva menor a 10 m. Evaluar en Etapa II/III.',
+               { wrap: true, bold: true, h: 40 });
+      invalidos.push(v.conducto);
+      X.avisos.push('Etapa 1: el conducto ' + v.conducto + ' tiene altura efectiva < 10 m; no se suma y requiere Etapa II/III.');
+      H.row++; return;
+    }
+    if (!Object.keys(tasas).length) parrafo_(H, 'Sin tasas de emisión de contaminantes con valor de calidad de aire en el Dec. 1074/18 (o resultados pendientes).', { wrap: true, size: 9, italic: true });
+    Object.keys(r.c1h).forEach(function (k) { tot[k] = (tot[k] || 0) + r.c1h[k]; });
+    porCond.push({ nom: nom, c1h: r.c1h });
+    etapas.push(x.v.etapa_pba || '3ª etapa');
+    H.row++;
+  });
+
+  // Cálculo de concentración: suma de conductos por contaminante y tiempo de promedio
+  seccion_(H, 'Cálculo de concentración – suma de conductos');
+  var etapa = uniq_(etapas)[0] || '3ª etapa', etIx = N.ETAPAS.PBA.indexOf(etapa);
+  if (uniq_(etapas).length > 1) X.avisos.push('Etapa 1: los conductos tienen distintas etapas de la Tabla A; se usó ' + etapa + '.');
+  var tab = [['Contaminante', 'Período', 'Conductos (µg/m³)', 'Total C (µg/m³)', 'C / 0,30 (µg/m³)', 'Valor norma (µg/m³)', 'Tabla', 'Resultado']];
+  var hayNO = false, hayNOx = false;
+  Object.keys(tot).forEach(function (k) {
+    var ca = claveCAEtapa1_(N, k);
+    N.periodosCA('PBA', ca).forEach(function (per) {
+      var fac = E.factores[per];
+      var lim = N.buscarCA('PBA', ca, per, etIx < 0 ? 3 : etIx)[0];
+      if (!lim || lim.unidad !== 'µg/m³') return;
+      if (fac === undefined) { tab.push([k, per, '', '', '', lim.ug, lim.tabla, 'Sin factor de conversión en la Etapa I para ' + per]); return; }
+      var c = tot[k] * fac, ok = c <= 0.3 * lim.ug;
+      if (!ok) hayNO = true;
+      if (k === 'NOx') hayNOx = true;
+      tab.push([k === 'NOx' ? 'NOx (como NO₂) vs NO₂' : k, per, porCond.map(function (pc) { return pc.c1h[k] === undefined ? '' : redondeo_(pc.c1h[k] * fac); }).join(' + '),
+                redondeo_(c), redondeo_(c / 0.3), lim.ug, lim.tabla + (lim.tipo ? ' – ' + lim.tipo : ''), ok ? 'Verifica Etapa I' : 'No verifica: requiere Etapa II/III']);
+    });
+  });
+  if (tab.length === 1) parrafo_(H, 'No hay contaminantes con resultado y valor de comparación para sumar.', { italic: true });
+  else {
+    var r0 = H.row;
+    tabla_(H, tab);
+    for (var i = 1; i < tab.length; i++) {
+      var col = /^Verifica/.test(tab[i][7]) ? COLOR_.si : /^No verifica/.test(tab[i][7]) ? COLOR_.no : COLOR_.pe;
+      H.sh.getRange(r0 + i, 8).setBackground(col);
+    }
+  }
+  H.row++;
+  seccion_(H, 'Conclusión Etapa I');
+  var txt = [];
+  if (tab.length > 1) txt.push(hayNO
+    ? 'La concentración estimada supera el 30 % del valor de comparación en al menos un contaminante o período. Esto no constituye un incumplimiento: según la Res. 559/19, corresponde evaluar en Etapa II (sondeo detallado) o Etapa III (modelo con meteorología horaria).'
+    : 'Para los conductos evaluados, la concentración total estimada no supera el 30 % de los valores de comparación del Dec. 1074/18 (' + etapa + ' de la Tabla A). No se requiere continuar con las Etapas II y III.');
+  if (invalidos.length) txt.push('Conductos excluidos por altura efectiva menor a 10 m (requieren Etapa II/III): ' + invalidos.join(', ') + '.');
+  if (hayNOx) txt.push('El NOx total, expresado como NO₂, se compara con el estándar de NO₂ (criterio conservador).');
+  txt.push('No se sumó concentración de fondo (Cb = 0).');
+  parrafo_(H, txt.join(' '), { wrap: true, h: 90 });
+  if (hayNO) X.avisos.push('Etapa 1: hay contaminantes que no verifican el 30 %; el informe debe indicar Etapa II/III, no "no cumple".');
+}
+
+function num_(x) { var n = parseFloat(String(x === undefined || x === null ? '' : x).replace(',', '.')); return isNaN(n) ? null : n; }
+
 function hojaCadena_(out, X) {
   var H = hoja_(out, 'Cadena de custodia', X, [110, 80, 150, 150, 90, 90, 40, 40, 40]);
   var mues = X.filas.filter(function (z) { return esLab_(X, z.f); });
@@ -398,6 +547,36 @@ function hojaProtocolos_(out, X) {
   }
   parrafo_(H, 'Adjuntar a continuación, en este orden, los protocolos emitidos por el laboratorio (PDF).', { italic: true, wrap: true, h: 30 });
   if (falta) X.avisos.push(falta + ' determinación(es) de laboratorio sin N° de protocolo.');
+  avisosCodigoMuestra_(X);
+}
+
+/**
+ * Codificación de muestras derivadas a laboratorio (criterio Sí Consultores):
+ *  - filtros para pesada: código preimpreso de 3 números + 1 letra (tipo de filtro), ej. 123A;
+ *  - tubos: DDMMAA-sigla del contaminante-correlativo, ej. 151226-NO2-1 (fecha del muestreo).
+ * Devuelve { tipo: 'filtro'|'tubo'|null, error: texto|'' }.
+ */
+function codigoMuestra_(id, fecha) {
+  var x = String(id || '').trim();
+  if (!x) return { tipo: null, error: 'sin ID de muestra' };
+  if (/^\d{3}[A-Za-z]$/.test(x)) return { tipo: 'filtro', error: '' };
+  var m = /^(\d{2})(\d{2})(\d{2})-([A-Za-z0-9.,]+)-(\d+)$/.exec(x);
+  if (!m) return { tipo: null, error: 'no sigue la codificación (filtro 123A o tubo DDMMAA-SIGLA-n)' };
+  if (esFecha_(fecha)) {
+    var f = Utilities.formatDate(fecha, Session.getScriptTimeZone(), 'ddMMyy');
+    if (f !== m[1] + m[2] + m[3]) return { tipo: 'tubo', error: 'la fecha del código (' + m[1] + m[2] + m[3] + ') no coincide con la del muestreo (' + f + ')' };
+  }
+  return { tipo: 'tubo', error: '' };
+}
+
+function avisosCodigoMuestra_(X) {
+  var vistos = {}, malos = [];
+  X.filas.filter(function (z) { return esLab_(X, z.f); }).forEach(function (z) {
+    var id = String(z.f.id_muestra || '').trim(), r = codigoMuestra_(id, z.x.fecha);
+    if (r.error) malos.push((id || z.f.parametro + ' en ' + lugar_(X, z.x)) + ': ' + r.error);
+    if (id) { if (vistos[id]) malos.push(id + ': ID repetido'); vistos[id] = true; }
+  });
+  if (malos.length) X.avisos.push('IDs de muestra a revisar: ' + uniq_(malos).join('; ') + '.');
 }
 
 function hojaCertificados_(out, X) {

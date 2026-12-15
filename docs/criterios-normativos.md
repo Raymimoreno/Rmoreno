@@ -139,6 +139,30 @@ Valores en `apps-script/Normas.html`, transcriptos de los textos oficiales del D
 3. **CABA, art. 3 del Dec. 198/06**: menciona valores de corto plazo de la Ordenanza 39.025 para fuentes puntuales; no están cargados.
 4. **Dec. 1074/18, Tabla C**: falta la "fracción carbonosa" (0,1 mg/cm³, 24 h). La unidad es atípica y no se cargó.
 
+## Numeración e identificación de muestras (decisión Sí Consultores, dic. 2026)
+- **N° de informe:** `DDMMAAAA-DD-n`.
+  - Fecha del primer monitoreo.
+  - Departamento: 02 Higiene, 07 Medio Ambiente.
+  - Correlativo por fecha y departamento: CA y EG comparten el de 07.
+- **Muestras derivadas a laboratorio:**
+  - **Filtros para pesada:** código preimpreso de 3 números y 1 letra; la letra indica el tipo de filtro (ej. `123A`).
+  - **Tubos:** `DDMMAA-SIGLA-n`, con la fecha del muestreo, la sigla del contaminante y un correlativo (ej. `151226-NO2-1`).
+  - El informe avisa si un ID no sigue la codificación, si la fecha del tubo no coincide con la del muestreo o si un ID está repetido.
+
+## Etapa 1 en el informe EG (v1.4.0)
+- **Alcance:** solo conductos de PBA. En CABA se omite (decisión Sí Consultores).
+- **Criterios:**
+  - Ta = 293 K, fija por norma.
+  - Fb ≥ 55 → 38,7·Fb^0,6 (Briggs, como la planilla de Sí Consultores).
+  - Con sombrerete o Ts ≤ Ta, Δh = 0.
+  - Conductos rectangulares con diámetro equivalente.
+- **Conductos excluidos:** los de altura efectiva menor a 10 m no se suman; se informan como "Etapa I no aplicable, requiere Etapa II/III".
+- **Comparación:** contra el 30 % del valor de la Tabla A (etapa elegida en el formulario, por defecto la 3ª) o de la Tabla B.
+- **Redacción del resultado:** "Verifica Etapa I" o "No verifica: requiere Etapa II/III". Nunca "no cumple".
+- **NOx:** como NO₂ contra el estándar de NO₂ (conservador).
+- **Fondo:** sin fondo (Cb = 0); se declara en el informe.
+- **Contraste:** reproduce las Etapas 1 emitidas, con diferencias menores al 0,3 % por redondeo de Fb.
+
 ## Informes de Ambiente (v1.3.0)
 
 La estructura sigue los modelos de informe CA y EG de Sí Consultores (PBA y CABA).

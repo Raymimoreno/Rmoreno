@@ -307,7 +307,7 @@ var APP_CONFIG = (function () {
   }
 
   return {
-    version: '1.3.0',
+    version: '1.4.0',
     visible: visible,
     normas: NORMAS,
 
@@ -477,7 +477,8 @@ var APP_CONFIG = (function () {
           { id: 'tipo_valor', label: 'Se compara contra', type: 'select', options: ['CMP (ponderado 8 h)', 'CMP-CPT (15 min)', 'CMP-C (techo)'], required: true },
           { id: 'metodo', label: 'Método (NIOSH / OSHA / otro)', type: 'text' },
           { id: 'soporte', label: 'Soporte de captación', type: 'text', help: 'Filtro PVC, tubo carbón activado, etc.' },
-          { id: 'id_muestra', label: 'ID de muestra / cadena de custodia', type: 'text', required: true },
+          { id: 'id_muestra', label: 'ID de muestra / cadena de custodia', type: 'text', required: true,
+            help: 'Codificación Sí Consultores: filtros para pesada, código preimpreso de 3 números y 1 letra (tipo de filtro), ej. 123A; tubos, DDMMAA-sigla del contaminante-correlativo, ej. 151226-NO2-1' },
           { id: 'temp_c', label: 'Temperatura ambiente', unit: '°C', type: 'number', required: true, min: -40, max: 70 },
           { id: 'presion_hpa', label: 'Presión atmosférica', unit: 'hPa', type: 'number', required: true, min: 500, max: 1100 },
           { id: 'caudal', label: 'Caudal', unit: 'L/min', type: 'number', required: true, min: 0 },
@@ -622,7 +623,7 @@ var APP_CONFIG = (function () {
             { id: 'valor', label: 'Resultado', type: 'number', min: 0, help: 'Vacío = pendiente de laboratorio' },
             { id: 'menor_ld', label: '¿Resultado menor al límite de detección?', type: 'select', options: ['NO', 'SI'], help: 'Si es SI, cargar el LD como resultado' },
             { id: 'unidad', label: 'Unidad', type: 'select', options: ['µg/m³', 'mg/m³', 'ppm', 'ppb', 'mg/cm²'], required: true },
-            { id: 'id_muestra', label: 'ID de muestra', type: 'text' },
+            { id: 'id_muestra', label: 'ID de muestra', type: 'text', help: 'Codificación Sí Consultores: filtros para pesada, código preimpreso de 3 números y 1 letra (tipo de filtro), ej. 123A; tubos, DDMMAA-sigla del contaminante-correlativo, ej. 151226-NO2-1' },
             { id: 'protocolo', label: 'N° de protocolo del laboratorio', type: 'text' },
             { id: 'metodo', label: 'Método', type: 'text', help: 'Ej.: EPA 40 CFR 50 Ap. J, NIOSH 1501, celda electroquímica' },
             { id: 'volumen_l', label: 'Volumen muestreado', unit: 'L', type: 'number', min: 0 },
@@ -641,6 +642,8 @@ var APP_CONFIG = (function () {
         nombre: 'Emisiones gaseosas (fuente fija)', area: 'Ambiente', hoja: 'Emisiones', norma: 'Dec. 1074/18 y Res. 559/19 (PBA) · Dec. 198/06 (CABA) · Dec. 831/93 (ref.)',
         campos: [
           { id: 'jurisdiccion', label: 'Jurisdicción / norma de comparación', type: 'select', options: NORMAS.JUR_OPC, required: true },
+          { id: 'etapa_pba', label: 'Etapa Tabla A para la Etapa I de dispersión (Dec. 1074/18)', type: 'select', options: NORMAS.ETAPAS.PBA, def: '3ª etapa',
+            showIf: { campo: 'jurisdiccion', eq: NORMAS.JUR.PBA }, help: 'Solo PBA: el informe agrega la Etapa I (Res. 559/19) con la suma de conductos. En CABA se omite.' },
           { id: 'conducto', label: 'Conducto (ID)', type: 'text', required: true },
           { id: 'fuente', label: 'Fuente / equipo asociado', type: 'text', required: true },
           { id: 'combustible', label: 'Combustible', type: 'select', options: ['Gas natural', 'GLP', 'Gasoil', 'Fuel oil', 'Biomasa', 'Sin combustión (proceso)', 'Otro'] },
@@ -687,7 +690,7 @@ var APP_CONFIG = (function () {
             { id: 'menor_ld', label: '¿Resultado menor al límite de detección?', type: 'select', options: ['NO', 'SI'], help: 'Si es SI, cargar el LD (se usa el LD para la tasa: criterio conservador)' },
             { id: 'unidad', label: 'Unidad', type: 'select', options: ['mg/Nm³', 'µg/Nm³', 'mg/m³ (condiciones de conducto)', 'ppm'], required: true },
             { id: 'lim_permiso', label: 'Límite autorizado (LEGA/DISPO/permiso)', unit: 'mg/Nm³', type: 'number', min: 0 },
-            { id: 'id_muestra', label: 'ID de muestra', type: 'text' },
+            { id: 'id_muestra', label: 'ID de muestra', type: 'text', help: 'Codificación Sí Consultores: filtros para pesada, código preimpreso de 3 números y 1 letra (tipo de filtro), ej. 123A; tubos, DDMMAA-sigla del contaminante-correlativo, ej. 151226-NO2-1' },
             { id: 'metodo', label: 'Método', type: 'text', help: 'Ej.: EPA 201A, EPA EMC 0029, NIOSH 1501' },
             { id: 'protocolo', label: 'N° de protocolo del laboratorio', type: 'text' },
             { id: 'volumen_l', label: 'Volumen muestreado', unit: 'L', type: 'number', min: 0 },
