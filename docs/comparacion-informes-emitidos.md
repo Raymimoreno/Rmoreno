@@ -54,7 +54,8 @@ No se copian datos de clientes.
 - **Protocolo de ventilación rotulado "INFORME_CA":** es de Higiene (renovaciones de aire), no calidad de aire ambiental.
 
 ## 5. Lo que la app ya controla de esto
-- El período de promedio contra el estándar.
+- Compara cada resultado solo con el estándar del período que se carga. Si la norma no fija valor para ese período, lo avisa.
+- **No** controla que la duración del muestreo (hora de inicio y fin) sea coherente con el período elegido. Hay que agregar ese aviso.
 - "Pendiente" en lugar de 0.
 - Los avisos de calibración vencida o distinta de la del registro.
 - El OTM y su ubicación.
