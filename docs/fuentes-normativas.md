@@ -23,3 +23,6 @@ Textos que entregó el usuario, qué cubren y dónde se usan o se van a usar.
 | Dec. 198/06 (CABA) | Reglamentación de la Ley 1356 | EG/CA CABA | Mismo archivo que el ya recibido |
 | Res. 79.179/90 (ex OSN), texto actualizado | Vuelcos a colectora cloacal (AySA) | Futuro módulo de efluentes (en pausa) | Sin cargar |
 | Dec. 351/79 (Ley 19.587) | Higiene y seguridad | Higiene (en pausa) | Ya usado en carga térmica, ruido y contaminantes |
+| Res. SRT 861/15 (InfoLEG) | Protocolo de medición de contaminantes químicos: articulado e instructivo campo por campo | Higiene (en pausa): alinear los campos del tipo "Contaminantes" con el protocolo | Recibido. El formulario del protocolo no viene en el PDF, solo su instructivo |
+| Res. SRT 85/12 (InfoLEG) | Protocolo de medición de ruido: articulado e instructivo campo por campo | Higiene (en pausa): alinear los campos del tipo "Ruido" con el protocolo | Recibido. Mismo caso |
+| Res. ACUMAR 46/17, `res46-273042` | Anexo I 2017 (límites de vuelco) | Efluentes (en pausa) | **Duplicado:** es idéntico al archivo `res46` ya recibido. Sigue faltando el Anexo A del T.O. 2019 |
